@@ -8,8 +8,8 @@ const mute = require('./mute');
 const chat = require('./chat');
 const extensions = require('./extensions');
 const history = require('./history');
-const messenger = require('./messenger');
 const popups = require('./popups');
+const sides = require('./sides');
 const { THEMES, themeOf } = require('./themes');
 
 const MAC = process.platform === 'darwin';
@@ -117,23 +117,19 @@ function newPage(shell) {
     if (mark) fillIcon(mark, shell.icon);
   });
   wc.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) shell.icon = null; });
-  // Each frame gets this as it arrives; streams often sit in frames of their own.
-  const hideChat = () => { if (chatOff(shell)) chat.apply(wc, true); };
-  wc.on('dom-ready', hideChat);
-  wc.on('did-frame-finish-load', hideChat);
-  wc.on('frame-created', (_e, { frame }) => frame?.on('dom-ready', hideChat));
+  wireChat(shell, wc);
   wc.on('page-title-updated', (_e, title) => {
     win.setTitle(title);
     if (!hidden) history.name(wc.getURL(), title);
   });
-  const arrived = (url) => {
+  const arrived = (url, title) => {
     if (shell.page !== page) return; // the page being replaced
-    if (!hidden) history.add(url, wc.getTitle());
+    if (!hidden) history.add(url, title);
     remember(shell);
     shell.draw();
   };
-  wc.on('did-navigate', (_e, url) => arrived(url));
-  wc.on('did-navigate-in-page', (_e, url, isMain) => { if (isMain) arrived(url); });
+  wc.on('did-navigate', (_e, url) => arrived(url)); // its title comes later
+  wc.on('did-navigate-in-page', (_e, url, isMain) => { if (isMain) arrived(url, wc.getTitle()); });
   // Full-screen video fills this window rather than the whole display.
   wc.on('enter-html-full-screen', () => { if (shell.page === page) { shell.full = true; shell.layout(); } });
   wc.on('leave-html-full-screen', () => { if (shell.page === page) { shell.full = false; shell.layout(); } });
@@ -177,57 +173,88 @@ function switchIncognito(shell) {
   shell.page.webContents.focus();
 }
 
-// ---------- Messenger, beside the web page ----------
+// ---------- Messenger and YouTube, beside the web page ----------
 
-const front = (shell) => (shell?.onMessenger ? shell.messenger : shell?.page);
-function show(shell, onMessenger) {
-  if (!shell || shell.onMessenger === onMessenger) return;
+const front = (shell) => (shell && (shell.sides[shell.side] || shell.page));
+const pagesOf = (shell) => [shell.page, ...Object.values(shell.sides)].map((v) => v.webContents);
+function show(shell, side) {
+  if (!shell || shell.side === side || (side !== 'browser' && !Object.hasOwn(sides, side))) return;
   closeBox(shell);
-  if (onMessenger) shell.messenger ||= newMessenger(shell); // made on first use
+  if (side !== 'browser') shell.sides[side] ||= newSide(shell, sides[side]); // made on first use
   shell.full = false;
   front(shell).setVisible(false); // it goes on playing, but isn't drawn
-  shell.onMessenger = onMessenger;
+  shell.side = side;
   shell.layout();
   front(shell).setVisible(true);
   shell.draw();
   front(shell).webContents.focus();
 }
-function newMessenger(shell) {
+// New messages, shown as a red dot on the switch in every window. The title can
+// flash between two texts, so it has to stay quiet for a moment to clear the dot.
+const unread = new Set(); // pages with something new
+function watchTitle(wc, isNew) {
+  let quiet;
+  const set = (on) => {
+    if (unread.has(wc) === on) return;
+    if (on) unread.add(wc); else unread.delete(wc);
+    redraw();
+  };
+  wc.on('page-title-updated', (_e, title) => {
+    clearTimeout(quiet);
+    if (isNew(title)) set(true);
+    else quiet = setTimeout(() => set(false), 2500);
+  });
+  wc.on('destroyed', () => { clearTimeout(quiet); set(false); });
+}
+// Once signed in, one window keeps Messenger loaded, or no message would be noticed.
+async function listenForMessages() {
+  if ([...shells].some((s) => s.sides.messenger) || !(await sides.messenger.signedIn(session.defaultSession.cookies))) return;
+  const shell = last;
+  if (shell && !shell.win.isDestroyed() && ![...shells].some((s) => s.sides.messenger)) shell.sides.messenger = newSide(shell, sides.messenger);
+}
+function newSide(shell, site) {
   const view = new WebContentsView();
   const wc = view.webContents;
+  view.setVisible(false); // until it is switched to
+  view.setBounds(front(shell).getBounds());
   shell.win.contentView.addChildView(view);
   if (shell.box) shell.win.contentView.addChildView(shell.box); // back on top
   wirePage(wc, shell.win);
+  if (site.isNew) watchTitle(wc, site.isNew);
+  const is = (test, url) => { const u = sides.parse(url); return !!u && !!test?.(u); };
   const leave = (url) => {
-    show(shell, false);
-    shell.page.webContents.loadURL(messenger.real(url)).catch(() => {});
+    const to = /^https?:/.test(url) && site.real(sides.parse(url));
+    if (!to || adblock.isAd(to, wc.getURL())) return;
+    show(shell, 'browser');
+    shell.page.webContents.loadURL(to).catch(() => {});
   };
-  // Calls get a window of their own; other links open on the browser side.
   wc.setWindowOpenHandler(({ url }) => {
-    if (messenger.isCall(url)) return { action: 'allow', overrideBrowserWindowOptions: { fullscreenable: false, alwaysOnTop: onTop(), autoHideMenuBar: true } };
-    if (messenger.isChat(url)) wc.loadURL(url).catch(() => {});
-    else if (/^https?:/.test(url)) leave(url);
+    if (is(site.pops, url)) return { action: 'allow', overrideBrowserWindowOptions: { fullscreenable: false, alwaysOnTop: onTop(), autoHideMenuBar: true } };
+    if (is(site.belongs, url)) wc.loadURL(url).catch(() => {});
+    else leave(url);
     return { action: 'deny' };
   });
   wc.on('will-navigate', (d) => {
-    if (!d.isMainFrame || messenger.belongs(d.url)) return;
+    if (!d.isMainFrame || is(site.belongs, d.url)) return;
     d.preventDefault();
-    if (/^https?:/.test(d.url)) leave(d.url);
+    leave(d.url);
   });
-  // Facebook also changes pages without a real navigation.
+  // These sites also change pages without a real navigation.
   wc.on('did-navigate-in-page', (_e, url, isMain) => {
-    if (!isMain || messenger.belongs(url)) return;
+    if (!isMain) return;
+    if (is(site.belongs, url)) return shell.draw();
     wc.navigationHistory.goBack();
     leave(url);
   });
-  // Signing in can end on the news feed.
   wc.on('did-navigate', async (_e, url) => {
-    if (messenger.isFront(url) && (await wc.session.cookies.get({ url, name: 'c_user' })).length) wc.loadURL(messenger.HOME).catch(() => {});
+    shell.draw();
+    if (await site.astray?.(sides.parse(url), wc.session.cookies)) wc.loadURL(site.home).catch(() => {});
   });
-  wc.on('dom-ready', () => { if (messenger.isChat(wc.getURL())) wc.insertCSS(messenger.CSS).catch(() => {}); });
+  wc.on('dom-ready', () => { if (is(site.styled, wc.getURL())) wc.insertCSS(site.css).catch(() => {}); });
+  wireChat(shell, wc);
   wc.on('enter-html-full-screen', () => { shell.full = true; shell.layout(); });
   wc.on('leave-html-full-screen', () => { shell.full = false; shell.layout(); });
-  wc.loadURL(messenger.HOME).catch(() => {});
+  wc.loadURL(site.home).catch(() => {});
   return view;
 }
 
@@ -241,7 +268,7 @@ function openWindow(url, ses = null) {
     ...KIND, frame: false, fullscreenable: false, title: 'Perch',
   });
   float(win);
-  const shell = { win, page: null, messenger: null, onMessenger: false, private: ses, box: null, menu: null, full: false, top: null, theme: null, icon: null };
+  const shell = { win, page: null, sides: {}, side: 'browser', private: ses, box: null, menu: null, full: false, top: null, theme: null, icon: null };
   shells.add(shell);
   last = shell;
 
@@ -279,9 +306,9 @@ function openWindow(url, ses = null) {
   shell.draw = () => {
     if (win.isDestroyed()) return;
     win.webContents.send('draw', {
-      open: state.toolbar !== false, ads: state.blockAds !== false, muted, chatOff: chatOff(shell), onTop: onTop(), filled: isFilled(win), ...toolbarChoices(), theme: themeOf(state.theme)?.css || null, popupsBlocked: popupsBlocked(), tab: shell.page.webContents.id, messenger: shell.onMessenger, extensions: shell.private || shell.onMessenger ? 0 : extensions.list().length, incognito: !!shell.private, dark: shell.dark,
+      open: state.toolbar !== false, ads: state.blockAds !== false, muted, chatOff: chatOff(shell), onTop: onTop(), filled: isFilled(win), ...toolbarChoices(), theme: themeOf(state.theme)?.css || null, popupsBlocked: popupsBlocked(), tab: shell.page.webContents.id, side: shell.side, unread: unread.size > 0, extensions: shell.private || shell.side !== 'browser' ? 0 : extensions.list().length, incognito: !!shell.private, dark: shell.dark,
       address: addressOf(shell.page.webContents),
-      canBack: shell.page.webContents.navigationHistory.canGoBack(), canForward: shell.page.webContents.navigationHistory.canGoForward(),
+      canBack: front(shell).webContents.navigationHistory.canGoBack(), canForward: front(shell).webContents.navigationHistory.canGoForward(),
       marks: drawnMarks(), canAdd: bookmarks().length < MAX_BOOKMARKS,
     });
   };
@@ -291,6 +318,7 @@ function openWindow(url, ses = null) {
   paint();
   nativeTheme.on('updated', paint);
   win.on('resize', () => { layout(); remember(shell); });
+  for (const e of ['maximize', 'unmaximize']) win.on(e, () => { layout(); shell.draw(); });
   win.on('move', () => { shell.tip?.hide(); remember(shell); });
   win.on('focus', () => {
     last = shell;
@@ -302,7 +330,8 @@ function openWindow(url, ses = null) {
     shells.delete(shell);
     if (last === shell) last = [...shells].at(-1) || null;
     shell.page.webContents?.close();
-    shell.messenger?.webContents?.close();
+    for (const view of Object.values(shell.sides)) view.webContents?.close();
+    if (shells.size) listenForMessages().catch(console.error);
     tidyPrivate();
     clearTimeout(settle);
     if (shell.tip && !shell.tip.isDestroyed()) shell.tip.destroy();
@@ -419,7 +448,7 @@ const bookmarks = () => (Array.isArray(state.bookmarks) ? state.bookmarks : []).
 const pinnedMarks = () => bookmarks().filter((b) => b.pinned !== false).slice(0, MAX_PINNED);
 const drawnMarks = () => bookmarks().map((b) => ({ url: b.url, title: b.title, icon: b.icon, pinned: pinnedMarks().includes(b) }));
 const unpinned = () => ACTIONS.filter((id) => Array.isArray(state.unpinned) && state.unpinned.includes(id));
-const toolbarChoices = () => ({ unpinned: unpinned(), groupActions: !!state.groupActions, groupMarks: !!state.groupMarks, windowButtons: state.windowButtons !== false });
+const toolbarChoices = () => ({ unpinned: unpinned(), groupActions: !!state.groupActions, groupMarks: state.groupMarks !== false, windowButtons: state.windowButtons !== false });
 const redraw = () => { for (const s of shells) { s.layout(true); s.draw(); } drawSettings(); };
 function change(values) {
   Object.assign(state, values);
@@ -449,18 +478,27 @@ strip('mute', (shell) => mute.set(!mute.isOn(), (on) => { muted = on; redraw(); 
 const popupsBlocked = () => state.blockPopups !== false;
 strip('popups', () => change({ blockPopups: !popupsBlocked() }));
 // Sites whose chat is hidden, by host name.
-const hostOf = (shell) => { try { return new URL(addressOf(shell.page.webContents)).hostname; } catch { return ''; } };
+const hostOf = (wc) => { try { return new URL(addressOf(wc)).hostname; } catch { return ''; } };
+// Incognito covers the web page only; Messenger and YouTube stay signed in.
+const isPrivate = (shell, wc) => !!shell.private && wc === shell.page.webContents;
 let privateChat = []; // the same for incognito, never saved
-const chatSites = (shell) => (shell.private ? privateChat : Array.isArray(state.chatOff) ? state.chatOff : []);
-const chatOff = (shell) => chatSites(shell).includes(hostOf(shell));
+const chatSites = (hidden) => (hidden ? privateChat : Array.isArray(state.chatOff) ? state.chatOff : []);
+const chatOff = (shell, wc = front(shell).webContents) => chatSites(isPrivate(shell, wc)).includes(hostOf(wc));
+// Each frame gets this as it arrives; streams often sit in frames of their own.
+function wireChat(shell, wc) {
+  const hide = () => { if (chatOff(shell, wc)) chat.apply(wc, true); };
+  wc.on('dom-ready', hide);
+  wc.on('did-frame-finish-load', hide);
+  wc.on('frame-created', (_e, { frame }) => frame?.on('dom-ready', hide));
+}
 strip('chat', (shell) => {
-  const host = hostOf(shell);
+  const wc = front(shell).webContents, host = hostOf(wc), hidden = isPrivate(shell, wc);
   if (!host) return;
   const off = !chatOff(shell);
-  const sites = off ? [...chatSites(shell), host] : chatSites(shell).filter((h) => h !== host);
-  if (shell.private) privateChat = sites;
-  change(shell.private ? {} : { chatOff: sites });
-  for (const s of shells) if (hostOf(s) === host && !s.private === !shell.private) chat.apply(s.page.webContents, off);
+  const list = off ? [...chatSites(hidden), host] : chatSites(hidden).filter((h) => h !== host);
+  if (hidden) privateChat = list;
+  change(hidden ? {} : { chatOff: list });
+  for (const s of shells) for (const w of pagesOf(s)) if (hostOf(w) === host && isPrivate(s, w) === hidden) chat.apply(w, off);
 });
 strip('pin', () => {
   change({ onTop: !onTop() });
@@ -492,8 +530,7 @@ strip('close', (shell) => {
 });
 strip('minimize', (shell) => shell.win.minimize());
 strip('fill', fill);
-strip('browser', (shell) => show(shell, false));
-strip('messenger', (shell) => show(shell, true));
+strip('side', show);
 strip('incognito', switchIncognito);
 strip('settings', () => openSettings());
 strip('tip', (shell, tip) => {
@@ -519,8 +556,8 @@ strip('tip', (shell, tip) => {
   shell.tip.showInactive();
 });
 strip('home', (shell) => { shell.page.webContents.loadURL(home()).catch(() => {}); });
-strip('back', (shell) => shell.page.webContents.navigationHistory.goBack());
-strip('forward', (shell) => shell.page.webContents.navigationHistory.goForward());
+strip('back', (shell) => front(shell).webContents.navigationHistory.goBack());
+strip('forward', (shell) => front(shell).webContents.navigationHistory.goForward());
 strip('leave', (shell) => front(shell).webContents.focus());
 strip('type', (shell, text) => {
   const url = toUrl(String(text));
@@ -531,7 +568,7 @@ strip('type', (shell, text) => {
 strip('ads', () => {
   change({ blockAds: state.blockAds === false });
   adblock.setEnabled(state.blockAds);
-  for (const s of shells) s.page.webContents.reload();
+  for (const s of shells) for (const wc of pagesOf(s)) wc.reload();
 });
 // Uses the icon the page names, else the site's usual /favicon.ico.
 async function fillIcon(mark, named) {
@@ -585,7 +622,7 @@ ipcMain.handle('apply-settings', (e, v) => {
   const url = toSite(String(v.home));
   if (!url) return null;
   change({ home: url, start: v.start === 'home' ? 'home' : 'last', theme: themeOf(v.theme)?.id || 'site',
-    unpinned: ACTIONS.filter((id) => v.unpinned?.includes(id)), groupActions: !!v.groupActions, groupMarks: !!v.groupMarks, windowButtons: v.windowButtons !== false,
+    unpinned: ACTIONS.filter((id) => v.unpinned?.includes(id)), groupActions: !!v.groupActions, groupMarks: v.groupMarks !== false, windowButtons: v.windowButtons !== false,
     bookmarks: bookmarks().map((b) => Object.assign(b, { pinned: !!v.pinnedMarks?.includes(b.url) })) });
   for (const s of shells) s.paint();
   return url;
@@ -609,11 +646,11 @@ function target() {
 const zoom = (t, by) => t.wc.setZoomLevel(by ? Math.max(-7, Math.min(9, t.wc.getZoomLevel() + by)) : 0);
 // "Cmd" stands for Ctrl on Windows.
 const COMMANDS = {
-  address: ['Open Address Box', 'Cmd+L', (t) => { show(t.shell, false); openBox(t.shell, 'address'); }],
+  address: ['Open Address Box', 'Cmd+L', (t) => { show(t.shell, 'browser'); openBox(t.shell, 'address'); }],
   find: ['Find on Page', 'Cmd+F', (t) => openBox(t.shell, 'find')],
   back: ['Back', 'Cmd+[', (t) => t.wc.navigationHistory.goBack()],
   forward: ['Forward', 'Cmd+]', (t) => t.wc.navigationHistory.goForward()],
-  home: ['Home', 'Shift+Cmd+H', (t) => { show(t.shell, false); t.shell.page.webContents.loadURL(home()).catch(() => {}); }],
+  home: ['Home', 'Shift+Cmd+H', (t) => { show(t.shell, 'browser'); t.shell.page.webContents.loadURL(home()).catch(() => {}); }],
   settings: ['Settings…', 'Cmd+,', () => openSettings()],
   reload: ['Reload', 'Cmd+R', (t) => t.wc.reload()],
   zoomIn: ['Zoom In', 'Cmd+=', (t) => zoom(t, 0.5)],
@@ -683,7 +720,7 @@ function wirePage(wc, win) {
     }
     return { action: 'deny' };
   });
-  wc.on('will-navigate', (d) => { if (wc !== shellOf(win)?.messenger?.webContents && popupsBlocked() && popups.isHijack(wc, d)) d.preventDefault(); });
+  wc.on('will-navigate', (d) => { if ((!shellOf(win) || wc === shellOf(win).page.webContents) && popupsBlocked() && popups.isHijack(wc, d)) d.preventDefault(); });
   wc.on('did-create-window', (child) => { float(child); wirePage(child.webContents, child); });
   wc.on('did-fail-load', (_e, code, why, url, isMain) => {
     if (isMain && code !== -3) wc.loadFile(file('error.html'), { query: { url, why } }).catch(() => {});
@@ -803,6 +840,7 @@ app.whenReady().then(async () => {
     popup.browserWindow.once('closed', () => { popupUsed = Date.now(); });
   });
   if (!last) openWindow();
+  setTimeout(() => listenForMessages().catch(console.error), 4000); // after the page has had its start
   // Extensions a new copy comes with. One that fails (no internet, say) stays on
   // the list and is tried again at the next launch.
   for (const id of state.toAdd || []) {

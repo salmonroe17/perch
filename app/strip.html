@@ -51,7 +51,10 @@
   #extensions::part(action) { width: 28px; height: 28px; flex: none; border-radius: 6px; background-size: 18px; }
   #line { width: 1px; height: 18px; margin: 0 4px; background: currentColor; opacity: .3; flex: none; }
   #sides { display: flex; flex: none; border-radius: 8px; margin-right: 2px; background: color-mix(in srgb, currentColor 10%, transparent); }
-  .messenger #sides { margin-right: auto; }
+  #gap { flex: 1; }
+  #messenger { position: relative; }
+  #messenger.new::after { content: ''; position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: #ff3b30; box-shadow: 0 0 0 1.5px #fff; }
+  #bar #messenger.new { opacity: 1; }
   #marks { display: flex; gap: 4px; }
   #marks img { width: 16px; height: 16px; flex: none; }
 </style>
@@ -66,11 +69,13 @@
   <div id="sides">
     <button id="browser" data-tip="Browser" aria-label="Browser"><svg><use href="#globe"/></svg></button>
     <button id="messenger" data-tip="Messenger" aria-label="Messenger"><svg><use href="#messenger-logo"/></svg></button>
+    <button id="youtube" data-tip="YouTube" aria-label="YouTube"><svg><use href="#youtube-logo"/></svg></button>
   </div>
   <button id="back" data-tip="Back" aria-label="Back"><svg><use href="#arrow-left"/></svg></button>
   <button id="forward" data-tip="Forward" aria-label="Forward"><svg><use href="#arrow-right"/></svg></button>
   <button id="home" data-tip="Home" aria-label="Home"><svg><use href="#house"/></svg></button>
   <input id="url" placeholder="Search or type a URL" aria-label="Address" spellcheck="false" autocomplete="off">
+  <div id="gap"></div>
   <button id="pin"><svg><use href="#push-pin-fill"/></svg></button>
   <button id="mute"><svg><use href="#headphones"/></svg></button>
   <button id="ads"><svg><use/></svg></button>

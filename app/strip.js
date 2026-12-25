@@ -19,6 +19,8 @@ function fold(open) {
   } else shutting = setTimeout(() => { bar.hidden = true; }, 220);
   bar.classList.toggle('shut', !open);
 }
+// Beside another site, only the buttons that mean something there are shown.
+const SIDES = { messenger: ['pin', 'mute'], youtube: ['pin', 'mute', 'ads', 'chat'] };
 // The buttons a person can move into the dropdown.
 const ACTIONS = ['home', 'pin', 'mute', 'ads', 'popups', 'chat', 'history', 'incognito'];
 const NAMES = { home: 'Home', history: 'History' };
@@ -30,7 +32,7 @@ function menuItems(kind) {
     return [...drawn.marks.map((m, i) => ({ id: 'mark:' + i, label: m.title, image: m.icon, icon: 'globe', shown: shownMarks.has(i) })).filter((m) => !m.shown),
       { id: 'add', label: 'Bookmark this page', icon: 'plus' }];
   }
-  const items = (drawn.messenger ? ['pin', 'mute'] : ACTIONS).filter((id) => $(id).hidden).map((id) => ({
+  const items = (SIDES[drawn.side] || ACTIONS).filter((id) => $(id).hidden).map((id) => ({
     id, label: NAMES[id] || $(id).dataset.tip, icon: $(id).querySelector('use').getAttribute('href').slice(1),
     pressed: $(id).getAttribute('aria-pressed') === null ? null : $(id).getAttribute('aria-pressed') === 'true',
   }));
@@ -45,20 +47,21 @@ function menuItems(kind) {
 let shownMarks = new Set();
 function arrange() {
   const d = drawn;
-  // Beside Messenger, only the buttons that aren't about the web page make sense.
-  const all = d.messenger ? ['pin', 'mute'] : ACTIONS;
+  const all = SIDES[d.side] || ACTIONS, aside = d.side !== 'browser';
   const acts = d.groupActions ? [] : all.filter((id) => !d.unpinned.includes(id));
-  const marks = d.messenger || d.groupMarks ? [] : d.marks.flatMap((m, i) => (m.pinned ? [i] : []));
+  const marks = aside || d.groupMarks ? [] : d.marks.flatMap((m, i) => (m.pinned ? [i] : []));
   const more = () => d.groupActions || acts.length < all.length;
-  const moreMarks = () => !d.messenger && (d.groupMarks || marks.length < d.marks.length);
-  // Each button takes 32; the address field, line, edges and the Browser and Messenger pair take 170.
-  const width = () => 170 + 32 * (3 + acts.length + marks.length + more() + (moreMarks() || d.canAdd) + (d.extensions && !d.groupActions ? 1 : 0));
+  const moreMarks = () => !aside && (d.groupMarks || marks.length < d.marks.length);
+  // Each button takes 32; the address field, line, edges and the switch take 198.
+  const width = () => 198 + 32 * (3 + acts.length + marks.length + more() + (moreMarks() || d.canAdd) + (d.extensions && !d.groupActions ? 1 : 0));
   while (width() > innerWidth && (acts.length || marks.length)) (acts.length ? acts : marks).pop();
   for (const id of ACTIONS) $(id).hidden = !acts.includes(id);
   $('more').hidden = !more();
   $('more-marks').hidden = !moreMarks();
-  $('add').hidden = d.messenger || !d.canAdd || moreMarks(); // the dropdown has it too
-  for (const id of ['back', 'forward', 'url', 'line']) $(id).hidden = d.messenger;
+  $('add').hidden = aside || !d.canAdd || moreMarks(); // the dropdown has it too
+  for (const id of ['back', 'forward']) $(id).hidden = d.side === 'messenger';
+  for (const id of ['url', 'line']) $(id).hidden = aside;
+  $('gap').hidden = !aside;
   shownMarks = new Set(marks);
 }
 function showMenu(kind, refresh) {
@@ -103,9 +106,9 @@ function draw(d) {
   icon($('chat'), d.chatOff ? 'chat-circle-slash-fill' : 'chat-circle');
   label($('chat'), d.chatOff ? 'Chat is hidden on this site' : 'Hide chat on this site');
   $('chat').setAttribute('aria-pressed', d.chatOff);
-  $('bar').classList.toggle('messenger', d.messenger);
-  $('browser').setAttribute('aria-pressed', !d.messenger);
-  $('messenger').setAttribute('aria-pressed', d.messenger);
+  for (const id of ['browser', 'messenger', 'youtube']) $(id).setAttribute('aria-pressed', d.side === id);
+  $('messenger').classList.toggle('new', d.unread);
+  label($('messenger'), d.unread ? 'Messenger: new message' : 'Messenger');
   $('extensions').setAttribute('tab', d.tab);
   $('extensions').classList.toggle('none', !d.extensions);
   $('extensions').classList.toggle('tucked', !!extensionsTucked());
@@ -141,8 +144,7 @@ function draw(d) {
 $('fold').onclick = () => perch.send('fold');
 for (const id of ['close', 'minimize', 'fill']) $(id).onclick = () => perch.send(id);
 $('ads').onclick = () => perch.send('ads');
-$('browser').onclick = () => perch.send('browser');
-$('messenger').onclick = () => perch.send('messenger');
+for (const id of ['browser', 'messenger', 'youtube']) $(id).onclick = () => perch.send('side', id);
 $('pin').onclick = () => perch.send('pin');
 $('mute').onclick = () => perch.send('mute');
 $('popups').onclick = () => perch.send('popups');

@@ -28,11 +28,15 @@ const installed = () => app.evaluate(({ session }) => session.defaultSession.ext
 const bar = (code) => app.evaluate(({ BrowserWindow }, c) => BrowserWindow.getAllWindows()[0].webContents.executeJavaScript(c), code);
 let app = await launch();
 try {
-  await until(async () => (await installed()).join() === want.extensions.join(), 'extensions');
+  await until(async () => (await installed()).sort().join() === [...want.extensions].sort().join(), 'extensions');
   await until(async () => saved().toAdd.length === 0, 'extensions ticked off');
   assert.equal(saved().home, want.home);
   assert.deepEqual(saved().bookmarks, want.bookmarks);
-  await until(() => bar("[...document.querySelectorAll('#marks img')].filter((i) => i.naturalWidth).length === " + want.bookmarks.length), 'bookmark icons');
+  await until(() => bar("!document.getElementById('more-marks').hidden && !document.querySelector('#marks button')"), 'bookmarks under one icon');
+  await new Promise((r) => setTimeout(r, 500));
+  await bar("document.getElementById('more-marks').click()");
+  await until(() => app.evaluate(({ webContents }) => webContents.getAllWebContents().find((w) => w.getURL().endsWith('/box.html')).executeJavaScript("[...document.querySelectorAll('#menu img')].filter((i) => i.naturalWidth).length"))
+    .then((n) => n === want.bookmarks.length), 'bookmark icons');
   await until(() => bar("document.getElementById('extensions').shadowRoot.querySelectorAll('.action').length === " + want.extensions.length), 'extension buttons');
   const page = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].contentView.children.find((v) => v.webContents).webContents.getURL());
   assert.ok(page.includes(new URL(want.home).hostname), page);

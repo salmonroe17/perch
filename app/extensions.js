@@ -61,20 +61,31 @@ module.exports = {
     await popup.whenReady();
     await new Promise((r) => setTimeout(r, 150));
     const win = popup.browserWindow;
-    if (popup.isDestroyed() || (win.isVisible() && win.getSize()[0] > 60 && win.getSize()[1] > 40)) return;
     const measure = () => win.webContents.executeJavaScript(`(() => {
       const b = document.body, s = getComputedStyle(b), r = b.getBoundingClientRect();
       return { width: Math.ceil(Math.max(r.width, b.scrollWidth) + parseFloat(s.marginLeft) + parseFloat(s.marginRight)),
         height: Math.ceil(r.height + parseFloat(s.marginTop) + parseFloat(s.marginBottom)) };
     })()`).catch(() => ({ width: 360, height: 480 }));
-    const { width } = await measure();
-    if (popup.isDestroyed()) return;
-    popup.setSize({ width: Math.max(width, 200), height: 600 });
-    await new Promise((r) => setTimeout(r, 60));
-    const { height } = await measure();
-    if (popup.isDestroyed()) return;
-    popup.setSize({ width: Math.max(width, 200), height });
-    popup.updatePosition();
-    popup.show();
+    if (!popup.isDestroyed() && !(win.isVisible() && win.getSize()[0] > 60 && win.getSize()[1] > 40)) {
+      const { width } = await measure();
+      if (popup.isDestroyed()) return;
+      popup.setSize({ width: Math.max(width, 200), height: 600 });
+      await new Promise((r) => setTimeout(r, 60));
+      const { height } = await measure();
+      if (popup.isDestroyed()) return;
+      popup.setSize({ width: Math.max(width, 200), height });
+      popup.updatePosition();
+      popup.show();
+    }
+    // Some, like Bitwarden, only settle on their size once their page has started.
+    for (const pause of [200, 400, 800, 1500, 2500]) {
+      await new Promise((r) => setTimeout(r, pause));
+      if (popup.isDestroyed()) return;
+      const [w, h] = win.getContentSize(), now = await measure();
+      if (popup.isDestroyed()) return;
+      if (now.width <= w && now.height <= h) continue;
+      popup.setSize({ width: Math.max(now.width, w), height: Math.max(now.height, h) });
+      popup.updatePosition();
+    }
   }),
 };

@@ -22,7 +22,7 @@ function save() {
 const later = () => { timer ||= setTimeout(save, 1000); };
 function add(url, title) {
   if (!/^https?:/.test(url)) return;
-  pages = [{ url, title: title || '' }, ...all().filter((p) => p.url !== url)].slice(0, MOST);
+  pages = [{ url, title: title || all().find((p) => p.url === url)?.title || '' }, ...all().filter((p) => p.url !== url)].slice(0, MOST);
   later();
 }
 function name(url, title) {

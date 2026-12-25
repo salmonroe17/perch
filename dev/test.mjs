@@ -44,6 +44,7 @@ const server = http.createServer((q, r) => {
   if (q.url === '/named') return r.end('<body style="margin:0"><div style="display:flex"><iframe id=f src="/embed" allowfullscreen width=300 height=169></iframe><section id=player-chat style="width:150px">Live<iframe id=player-chat-content allowfullscreen src="/chat-room" width=150></iframe></section></div><div id=plain><iframe id=odd src="http://site.example:' + server.address().port + '/talk" width=300 height=150></iframe></div>');
   if (q.url === '/talk') return r.end('<script>setTimeout(() => { document.body.innerHTML = "<input placeholder=\'Type here to send a message\'>"; }, 900)</script>');
   if (q.url === '/messages/') return r.end('<title>Messenger</title><style>:root{--header-height:56px}</style><div role=banner>Facebook</div><h1 id=talk>Chats</h1><a id=out target=_blank href="/l.php?u=' + encodeURIComponent(base + '/from-messenger') + '">link</a><a id=feed href="/somebody">person</a>');
+  if (q.url.startsWith('/tube')) return r.end('<title>Tube</title><video id=v width=200 height=100></video><div id=live-chat>chat</div><a id=in href="/tube2">video</a><a id=away target=_blank href="/redirect?q=' + encodeURIComponent(base + '/from-tube') + '">site</a>');
   if (q.url === '/favicon.ico') {
     if (!icons) return r.writeHead(404).end();
     r.setHeader('content-type', 'image/svg+xml');
@@ -57,16 +58,16 @@ const server = http.createServer((q, r) => {
 }).listen(0, '127.0.0.1');
 await new Promise((r) => server.on('listening', r));
 const base = `http://127.0.0.1:${server.address().port}`;
-fs.writeFileSync(path.join(data, 'window.json'), JSON.stringify({ url: base + '/start', bounds: { x: 200, y: 200, width: 520, height: 420 } }));
+fs.writeFileSync(path.join(data, 'window.json'), JSON.stringify({ url: base + '/start', groupMarks: false, bounds: { x: 200, y: 200, width: 520, height: 420 } }));
 
-const launch = () => _electron.launch({ executablePath: require(path.join(root, 'node_modules/electron')), args: [root, '--host-resolver-rules=MAP site.example 127.0.0.1'], env: { ...process.env, PERCH_DATA: data, PERCH_MESSENGER: base + '/messages/' } });
+const launch = () => _electron.launch({ executablePath: require(path.join(root, 'node_modules/electron')), args: [root, '--host-resolver-rules=MAP site.example 127.0.0.1, MAP tube.example 127.0.0.1'], env: { ...process.env, PERCH_DATA: data, PERCH_MESSENGER: base + '/messages/', PERCH_YOUTUBE: base.replace('127.0.0.1', 'tube.example') + '/tube' } });
 let app = await launch();
 // Runs fn with { wc: page contents, box, win } in the app's main process.
 const main = (fn, arg) => app.evaluate(({ BrowserWindow, webContents, app, globalShortcut }, [src, arg]) => {
   const win = BrowserWindow.getAllWindows().filter((w) => w.contentView.children.length > 0).at(-1);
   const views = win.contentView.children.filter((v) => v.webContents && v.webContents !== win.webContents);
   const box = views.find((v) => v.webContents.getURL().endsWith('/box.html'));
-  const page = views.find((v) => v !== box && !v.webContents.getURL().endsWith('/messages/'));
+  const page = views.find((v) => v !== box && !/\/messages\/$|tube\.example/.test(v.webContents.getURL()));
   return (0, eval)('(' + src + ')')({ BrowserWindow, webContents, app, globalShortcut, win, page, box, wc: page.webContents }, arg);
 }, [fn.toString(), arg]);
 const url = () => main(({ wc }) => wc.getURL());
@@ -364,7 +365,9 @@ try {
   await until(() => main(({ win }) => win.isSimpleFullScreen() || win.isMaximized()), 'full screen');
   await until(() => bar("document.getElementById('fill').getAttribute('aria-label') === 'Leave full screen'"), 'button turned');
   await wait(400);
-  assert.ok(await main(({ win, page }) => { const [w, h] = win.getContentSize(), b = page.getBounds(); return w > 1000 && b.width === w && b.y + b.height === h; }));
+  const filled = await main(({ win, page }) => { const [w, h] = win.getContentSize(), b = page.getBounds(); return { w, h, page: [b.width, b.y + b.height] }; });
+  assert.deepEqual(filled.page, [filled.w, filled.h]);
+  assert.ok(filled.w > before.width && filled.h > before.height, JSON.stringify([filled, before]));
   await bar("document.getElementById('fill').click()");
   await until(async () => JSON.stringify(await main(({ win }) => win.getBounds())) === JSON.stringify(before), 'back to its size');
   assert.equal(await main(({ win }) => win.isAlwaysOnTop()), true);
@@ -383,6 +386,18 @@ try {
   assert.equal(await shown(), 'pin,mute,settings');
   assert.ok(await bar("document.getElementById('settings').getBoundingClientRect().right <= innerWidth - 4"));
   await shot('messenger.png');
+  const dot = () => bar("getComputedStyle(document.getElementById('messenger'), '::after').width === '8px'");
+  await bar("document.getElementById('browser').click()");
+  assert.equal(await dot(), false);
+  await inMessenger("document.title = '(1) Messenger'");
+  await until(dot, 'red dot for a new message');
+  await wait(300);
+  await shot('new-message.png');
+  await bar("document.getElementById('messenger').click()");
+  await inMessenger("document.title = 'Messenger'");
+  await until(async () => !(await dot()), 'dot gone once read');
+  await inMessenger("document.cookie = 'c_user=1; max-age=9999'");
+  ok('a new message puts a red dot on the Messenger icon');
   await inMessenger("document.getElementById('out').click()");
   await until(async () => (await url()).endsWith('/from-messenger'), 'a link in a message opens on the browser side');
   assert.equal(await bar("document.getElementById('browser').getAttribute('aria-pressed')"), 'true');
@@ -391,8 +406,24 @@ try {
   await inMessenger("document.getElementById('feed').click()");
   await until(async () => (await url()).endsWith('/somebody'), 'so does the rest of Facebook');
   assert.ok(await inMessenger("document.getElementById('talk').textContent === 'Chats'"));
+  const inTube = (code) => app.evaluate(({ webContents }, code) => { const w = webContents.getAllWebContents().find((x) => x.getURL().includes('tube.example')); return w ? w.executeJavaScript(code, true) : null; }, code);
+  await bar("document.getElementById('youtube').click()");
+  await until(() => inTube("document.getElementById('live-chat')?.offsetWidth > 0"), 'YouTube');
+  await wait(300);
+  assert.equal(await shown(), 'back,forward,pin,mute,ads,chat,settings');
+  await bar("document.getElementById('chat').click()");
+  await until(() => inTube("document.getElementById('live-chat').offsetWidth === 0"), 'chat hidden there');
+  await shot('youtube.png');
+  await inTube("document.getElementById('in').click()");
+  await until(() => inTube("location.pathname === '/tube2' && document.getElementById('live-chat').offsetWidth === 0"), 'the next video stays, still without chat');
+  await until(() => bar("!document.getElementById('back').disabled"), 'back');
+  await bar("document.getElementById('back').click()");
+  await until(() => inTube("location.pathname === '/tube'"), 'went back');
+  await inTube("document.getElementById('away').click()");
+  await until(async () => (await url()).endsWith('/from-tube'), 'a link away opens on the browser side');
+  assert.equal(await bar("document.getElementById('browser').getAttribute('aria-pressed')"), 'true');
   await goTo(new URL(was).pathname);
-  ok('Messenger sits beside the browser, and its links open in the browser');
+  ok('Messenger and YouTube sit beside the browser, and their links away open in it');
   const heights = await main(async ({ win, page }) => {
     const seen = [];
     win.webContents.executeJavaScript("document.getElementById('fold').click()");
@@ -547,6 +578,32 @@ try {
   await wait(400);
   assert.ok((await url()).endsWith('/from-popup'), 'a welcome page was not ignored');
   assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 1);
+  // A second window has the same bookmarks, history and extensions, also when they change.
+  await app.evaluate(({ BrowserWindow, Menu }) => {
+    globalThis.first = BrowserWindow.getAllWindows()[0];
+    Menu.getApplicationMenu().items.find((i) => i.label === 'File').submenu.items[0].click();
+  });
+  const inBoth = (code) => app.evaluate(({ BrowserWindow }, c) => Promise.all(BrowserWindow.getAllWindows().map((w) => w.webContents.executeJavaScript(c))), code);
+  const has = "[document.querySelectorAll('#marks button').length + (document.getElementById('more-marks').hidden ? 0 : 1), document.getElementById('extensions').shadowRoot.querySelectorAll('.action').length].join()";
+  await until(async () => { const b = await inBoth(has); return b.length === 2 && b[0] === b[1] && b[0].endsWith(',1'); }, 'the same in both windows');
+  const marksBefore = (await inBoth(has))[0];
+  const second = (code) => app.evaluate(({ BrowserWindow }, c) => { const w = BrowserWindow.getAllWindows().find((w) => w !== globalThis.first); return w.webContents.executeJavaScript(c); }, code);
+  await app.evaluate(({ BrowserWindow }, u) => { const w = BrowserWindow.getAllWindows().find((w) => w !== globalThis.first); w.setSize(1100, 420); globalThis.first.setSize(1100, 420); return w.contentView.children.find((v) => v.webContents && v.webContents !== w.webContents).webContents.loadURL(u); }, base + '/other-window');
+  await second("document.getElementById('add').click()");
+  await until(async () => { const b = await inBoth(has); return b[0] === b[1] && b[0] !== marksBefore; }, 'a bookmark added in one shows in both');
+  await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((w) => w !== globalThis.first); const gone = new Promise((r) => w.once('closed', r)); w.close(); return gone; });
+  await main(({ win }) => win.focus());
+  await wait(300);
+  await drop('history', 'history in the first window');
+  assert.ok((await rows()).some((t) => t.endsWith('/other-window')), JSON.stringify(await rows()));
+  await press('box', 'Escape');
+  await app.evaluate(({ Menu }) => {
+    const build = Menu.buildFromTemplate;
+    Menu.buildFromTemplate = (t) => { Menu.buildFromTemplate = build; t.find((i) => i.label === 'Remove Bookmark').click(); return { popup() {} }; };
+  });
+  await bar("[...document.querySelectorAll('#marks button')].at(-1).dispatchEvent(new MouseEvent('contextmenu'))");
+  await until(async () => (await marks()).join() === '/one', 'removed again');
+  ok('windows share bookmarks, history and extensions');
   await app.evaluate(({ session }, id) => session.defaultSession.extensions.removeExtension(id), extensionId);
   await until(() => bar("getComputedStyle(document.getElementById('extensions')).display === 'none'"), 'button gone');
   ok('extensions run, show a button and a pop-up, and can be removed');
@@ -574,7 +631,12 @@ try {
   assert.deepEqual(await main(({ win }) => win.getBounds()), { x: 260, y: 240, width: 620, height: 460 });
   await until(async () => (await marks()).join() === '/one', 'bookmarks after restart');
   assert.equal(await main(({ win }) => win.isAlwaysOnTop()), false);
-  ok('size, place, page, bookmarks and the pin survive a restart');
+  await until(() => app.evaluate(({ webContents }) => webContents.getAllWebContents().some((w) => w.getURL().endsWith('/messages/'))), 'Messenger loads by itself when signed in');
+  assert.ok(!(await url()).endsWith('/messages/') && await bar("document.getElementById('browser').getAttribute('aria-pressed') === 'true'"));
+  await drop('history', 'history after restart').catch(async () => { await drop('more', 'dropdown'); await choose((await rows()).indexOf('History')); await until(async () => (await rows())?.at(-1) === 'Clear history', 'history after restart'); });
+  assert.ok((await rows()).some((t) => t.endsWith('/other-window')));
+  await press('box', 'Escape');
+  ok('size, place, page, bookmarks, history and the pin survive a restart');
 
   await main(({ wc }) => { wc.loadURL('http://127.0.0.1:1/').catch(() => {}); });
   await until(async () => (await url()).includes('error.html'), 'error page');

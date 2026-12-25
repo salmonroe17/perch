@@ -6,7 +6,7 @@ including full-screen apps. Made for watching basketball while you do something 
 - Blocks ads, pop-ups and forced redirects
 - Hides a site's chat and gives the space to the video
 - Mutes every other app on your computer
-- Switches between the browser and Facebook Messenger with one click
+- Switches between the browser, Facebook Messenger and YouTube with one click
 - History, and an incognito mode that forgets everything when you leave it
 - Runs Chrome extensions, though not every one works fully
 - A toolbar that folds away, with themes and your choice of buttons and bookmarks
@@ -62,8 +62,8 @@ the whole screen may still cover Perch; running them in borderless mode helps.
 
 ## First launch
 
-Perch starts with a home page, three bookmarks and the uBlock Origin Lite
-extension, which it downloads from the Chrome Web Store. Change or remove any of
+Perch starts with a home page, three bookmarks, and the uBlock Origin Lite and
+Bitwarden extensions, which it downloads from the Chrome Web Store. Change or remove any of
 them in Settings. To give your own copies a different start, edit
 [`app/defaults.json`](app/defaults.json) before building.
 
