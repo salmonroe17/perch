@@ -1,13 +1,14 @@
 # Perch
 
-A Mac and Windows app: a bare browser window that floats above everything, including
-full-screen apps. No tabs, one collapsible toolbar. Mainly for watching
-basketball. Built on Electron, so it shares nothing with Google Chrome.
+A Mac and Windows app: a browser window that floats above everything, including
+full-screen apps, with Messenger beside it. No tabs, one toolbar. Mainly for
+watching basketball. Built on Electron; shares nothing with Google Chrome.
 
 ## Where things live
 
 - `app/` is what ships. `main.js` does nearly everything; the rest are named for
-  what they do. `strip.*` is the toolbar, `box.*` + `preload.js` the find box.
+  what they do. `strip.*` is the toolbar, `box.*` + `preload.js` the find box and
+  the toolbar's dropdowns.
 - `app/defaults.json` home page, bookmarks and extensions a new copy starts
   with. Read only on the very first launch.
 - `dev/` tests, the test extension and the icon script, not shipped.
@@ -20,7 +21,8 @@ basketball. Built on Electron, so it shares nothing with Google Chrome.
 
 `./build.sh run` from source, `./build.sh test /some/folder` for tests and
 screenshots (`--web` adds Wikipedia), `./build.sh` to build and install. Tests use
-a throwaway profile and show windows; leave the mouse alone. They need
+a throwaway profile and show windows; leave the mouse alone and open nothing
+else, as losing focus closes dropdowns. They need
 `playwright-core` in the npx cache, or `PLAYWRIGHT_CORE`.
 
 `node ~/Library/Caches/perch-build/dev/first-run.mjs` checks a brand-new copy.
@@ -47,6 +49,7 @@ that YouTube still plays, live and not.
 - Electron 45 loads extensions' block lists (declarativeNetRequest) but never
   applies them, so uBlock Origin Lite can't block requests. Ours does.
 - Pages cover anything the toolbar draws below itself, so tooltips are windows.
+- `shell.page` is the web page, `front(shell)` whichever of it and Messenger shows.
 - No Widevine: copy-protected streams don't play (checked December 2026).
 - The ad lists skip localhost; test hiding on another host name.
 - Icons are Phosphor. Every view is a process (about 70 MB); make few.

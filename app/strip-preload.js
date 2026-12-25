@@ -4,9 +4,11 @@ require('electron-chrome-extensions/browser-action').injectBrowserAction(); // <
 contextBridge.exposeInMainWorld('perch', {
   onDraw: (fn) => ipcRenderer.on('draw', (_e, data) => fn(data)),
   onType: (fn) => ipcRenderer.on('type', () => fn()),
+  onPick: (fn) => ipcRenderer.on('pick', (_e, item) => fn(item)),
+  onMenuClosed: (fn) => ipcRenderer.on('menu-closed', () => fn()),
   send: (name, value) => {
     if (['fold', 'ads', 'add', 'visit', 'mark-menu', 'back', 'forward', 'type', 'leave',
-      'home', 'tip', 'pin', 'mute', 'popups', 'chat', 'settings'].includes(name)) {
+      'home', 'menu', 'incognito', 'browser', 'messenger', 'close', 'minimize', 'fill', 'tip', 'pin', 'mute', 'popups', 'chat', 'settings'].includes(name)) {
       ipcRenderer.send(name, value);
     }
   },

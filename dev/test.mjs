@@ -40,6 +40,10 @@ const server = http.createServer((q, r) => {
   // Common stream layouts: video and chat side by side, with fixed sizes.
   const side = { '/flex': 'display:flex', '/grid': 'display:grid;grid-template-columns:300px 150px' }[q.url];
   if (side) return r.end(`<body style="margin:0"><div id=row style="${side}"><div style="width:300px"><iframe id=f src="/embed" allowfullscreen style="width:300px;height:169px;border:0"></iframe></div><div style="width:150px"><iframe src="/chat-room" width=150 height=169></iframe></div></div>`);
+  // A chat service with no telling name, and a box called a player, as on StreamCorner.
+  if (q.url === '/named') return r.end('<body style="margin:0"><div style="display:flex"><iframe id=f src="/embed" allowfullscreen width=300 height=169></iframe><section id=player-chat style="width:150px">Live<iframe id=player-chat-content allowfullscreen src="/chat-room" width=150></iframe></section></div><div id=plain><iframe id=odd src="http://site.example:' + server.address().port + '/talk" width=300 height=150></iframe></div>');
+  if (q.url === '/talk') return r.end('<script>setTimeout(() => { document.body.innerHTML = "<input placeholder=\'Type here to send a message\'>"; }, 900)</script>');
+  if (q.url === '/messages/') return r.end('<title>Messenger</title><style>:root{--header-height:56px}</style><div role=banner>Facebook</div><h1 id=talk>Chats</h1><a id=out target=_blank href="/l.php?u=' + encodeURIComponent(base + '/from-messenger') + '">link</a><a id=feed href="/somebody">person</a>');
   if (q.url === '/favicon.ico') {
     if (!icons) return r.writeHead(404).end();
     r.setHeader('content-type', 'image/svg+xml');
@@ -55,12 +59,14 @@ await new Promise((r) => server.on('listening', r));
 const base = `http://127.0.0.1:${server.address().port}`;
 fs.writeFileSync(path.join(data, 'window.json'), JSON.stringify({ url: base + '/start', bounds: { x: 200, y: 200, width: 520, height: 420 } }));
 
-const launch = () => _electron.launch({ executablePath: require(path.join(root, 'node_modules/electron')), args: [root, '--host-resolver-rules=MAP site.example 127.0.0.1'], env: { ...process.env, PERCH_DATA: data } });
+const launch = () => _electron.launch({ executablePath: require(path.join(root, 'node_modules/electron')), args: [root, '--host-resolver-rules=MAP site.example 127.0.0.1'], env: { ...process.env, PERCH_DATA: data, PERCH_MESSENGER: base + '/messages/' } });
 let app = await launch();
 // Runs fn with { wc: page contents, box, win } in the app's main process.
 const main = (fn, arg) => app.evaluate(({ BrowserWindow, webContents, app, globalShortcut }, [src, arg]) => {
   const win = BrowserWindow.getAllWindows().filter((w) => w.contentView.children.length > 0).at(-1);
-  const [page, box] = win.contentView.children.filter((v) => v.webContents && v.webContents !== win.webContents);
+  const views = win.contentView.children.filter((v) => v.webContents && v.webContents !== win.webContents);
+  const box = views.find((v) => v.webContents.getURL().endsWith('/box.html'));
+  const page = views.find((v) => v !== box && !v.webContents.getURL().endsWith('/messages/'));
   return (0, eval)('(' + src + ')')({ BrowserWindow, webContents, app, globalShortcut, win, page, box, wc: page.webContents }, arg);
 }, [fn.toString(), arg]);
 const url = () => main(({ wc }) => wc.getURL());
@@ -199,6 +205,12 @@ try {
   assert.ok(await main(({ globalShortcut }) => globalShortcut.isRegistered('Alt+Shift+Space')));
   ok('show/hide shortcut is registered');
 
+  // Every button fully inside the window, and room to read the address.
+  const fits = () => bar("[...document.querySelectorAll('#bar button')].filter((b) => b.offsetWidth).every((b) => b.getBoundingClientRect().right <= innerWidth - 4) && document.getElementById('url').offsetWidth >= 60");
+  const shown = () => bar("[...document.querySelectorAll('#bar > button')].filter((b) => b.offsetWidth).map((b) => b.id).join()");
+  const rows = () => main(async ({ box }) => box?.getVisible() ? box.webContents.executeJavaScript("menu.hidden ? null : [...menu.children].map((b) => b.querySelector('span').textContent + (b.getAttribute('aria-checked') || ''))") : null);
+  const choose = (n, type = 'click') => main(({ box }, [n, type]) => box.webContents.executeJavaScript(`menu.children[${n}].dispatchEvent(new MouseEvent('${type}', { bubbles: true })); 0`), [n, type]);
+  const drop = async (id, what) => { await wait(450); await bar(`document.getElementById('${id}').click()`); await until(rows, what); await wait(250); };
   const marks = () => bar("[...document.querySelectorAll('#marks button')].map((b) => b.dataset.tip)");
   const goTo = async (p) => { await main(({ wc }, u) => wc.loadURL(u), base + p); await wait(200); };
   assert.equal(await pageTop(), 52);
@@ -213,13 +225,12 @@ try {
   }
   await wait(300);
   assert.deepEqual(await marks(), ['/one', '/two-with-a-much-longer-title-than-fits', '/three']);
-  assert.equal(await bar("getComputedStyle(document.getElementById('add')).display"), 'none');
   await until(async () => (await kinds()) === 'svg,svg,img', 'icon-only bookmarks');
-  ok('three icon-only bookmarks fit, then the add button goes away');
+  ok('three icon-only bookmarks sit on the toolbar');
   await shot('toolbar.png');
   await main(({ win }) => win.setSize(512, 420));
   await wait(300);
-  assert.ok(await bar("document.documentElement.scrollWidth <= innerWidth && document.getElementById('marks').getBoundingClientRect().right <= innerWidth"));
+  assert.ok(await fits());
   await shot('toolbar-narrow.png');
   await main(({ win }) => win.setSize(520, 420));
   await bar("document.querySelector('#marks button').click()");
@@ -227,7 +238,7 @@ try {
   ok('a bookmark opens its page');
   await app.evaluate(({ Menu }) => {
     const build = Menu.buildFromTemplate;
-    Menu.buildFromTemplate = (t) => { Menu.buildFromTemplate = build; t[0].click(); return { popup() {} }; };
+    Menu.buildFromTemplate = (t) => { Menu.buildFromTemplate = build; t.find((i) => i.label === 'Remove Bookmark').click(); return { popup() {} }; };
   });
   await bar("document.querySelectorAll('#marks button')[1].dispatchEvent(new MouseEvent('contextmenu'))");
   await until(async () => (await marks()).join() === '/one,/three', 'bookmark removed');
@@ -238,6 +249,150 @@ try {
   await shot('toolbar-folded.png');
   await press('page', 'b', ['meta', 'shift']);
   await until(async () => (await pageTop()) === 52, 'toolbar open');
+
+  await goTo('/four');
+  await bar("document.getElementById('add').click()");
+  await wait(300);
+  assert.deepEqual(await marks(), ['/one', '/three', '/four']);
+  await goTo('/five');
+  await main(({ win }) => win.setSize(980, 420));
+  await wait(200);
+  await bar("document.getElementById('add').click()");
+  await until(() => bar("!document.getElementById('more-marks').hidden"), 'a fourth bookmark brings the dropdown');
+  await drop('more-marks', 'bookmarks dropdown');
+  assert.deepEqual(await rows(), ['/five', 'Bookmark this page']);
+  await shot('menu-marks.png');
+  await press('box', 'Escape');
+  await until(async () => !(await rows()), 'Esc closes the dropdown');
+
+  const sizes = {};
+  for (const w of [980, 700, 520, 360]) {
+    await main(({ win }, w) => win.setSize(w, 420), w);
+    await until(() => bar('innerWidth === ' + w), 'resize');
+    await wait(100);
+    assert.ok(await fits(), 'toolbar at ' + w);
+    sizes[w] = (await shown()).split(',').length;
+    if (w === 360) await shot('toolbar-tiny.png');
+  }
+  assert.ok(sizes[980] > sizes[520] && sizes[520] > sizes[360]);
+  await drop('more', 'dropdown of what did not fit');
+  assert.ok((await rows()).includes('Ad blocker is ontrue'));
+  await shot('menu-more.png');
+  await choose((await rows()).indexOf('New tabs and windows are blockedtrue'));
+  await until(async () => (await rows())?.includes('New tabs and windows are allowedfalse'), 'a switch in the dropdown shows its new state');
+  await choose((await rows()).indexOf('New tabs and windows are allowedfalse'));
+  await until(async () => (await rows())?.includes('New tabs and windows are blockedtrue'), 'and back');
+  await press('box', 'Escape');
+  await main(({ win }) => win.setSize(980, 420));
+  await until(() => bar('innerWidth === 980'), 'wide');
+  ok('buttons that do not fit move into the dropdown, and work there');
+
+  await drop('history', 'history');
+  let seen = await rows();
+  assert.deepEqual(seen.slice(0, 2), ['/five', '/four']);
+  assert.equal(seen.at(-1), 'Clear history');
+  assert.equal(new Set(seen).size, seen.length);
+  await shot('history.png');
+  await choose(1);
+  await until(async () => (await url()).endsWith('/four'), 'history opens a page');
+  assert.equal(await rows(), null);
+  ok('history lists pages once each, newest first, and opens them');
+
+  await js("document.cookie = 'who=me; max-age=9999'");
+  const incognito = () => bar("document.getElementById('incognito').getAttribute('aria-pressed')");
+  await bar("document.getElementById('incognito').click()");
+  await until(async () => (await incognito()) === 'true' && (await url()).endsWith('/four') && !(await main(({ wc }) => wc.isLoading())), 'incognito');
+  assert.equal(await js('document.cookie'), '');
+  assert.equal(await main(({ wc }) => wc.session.isPersistent()), false);
+  await goTo('/secret');
+  await js("document.cookie = 'hidden=yes; max-age=9999'");
+  await wait(300);
+  await shot('incognito.png');
+  await main(({ wc }, u) => wc.loadURL(u), base.replace('127.0.0.1', 'site.example') + '/private-ads');
+  await wait(300);
+  const blocked = await js(`document.body.insertAdjacentHTML('beforeend', '<div class="top-ad" id=ad>ad</div>'); new Promise((r) => { const i = new Image(); i.onload = i.onerror = (e) => setTimeout(() => r([performance.getEntriesByType('resource').some((x) => x.name.includes('doubleclick') && x.transferSize > 0), getComputedStyle(document.getElementById('ad')).display].join()), 1200); i.src = 'https://ad.doubleclick.net/ddm/ad/x.gif'; })`);
+  assert.equal(blocked, 'false,none');
+  await bar("document.getElementById('incognito').click()");
+  await until(async () => (await incognito()) === 'false' && (await url()).endsWith('/four') && !(await main(({ wc }) => wc.isLoading())), 'back to normal');
+  assert.equal(await js('document.cookie'), 'who=me');
+  await drop('history', 'history again');
+  seen = await rows();
+  assert.ok(!seen.some((t) => /secret|private/.test(t)));
+  await choose(seen.length - 1);
+  await drop('history', 'cleared history');
+  assert.deepEqual(await rows(), ['No pages yet']);
+  await press('box', 'Escape');
+  await bar("document.getElementById('incognito').click()");
+  await until(async () => (await incognito()) === 'true' && !(await main(({ wc }) => wc.isLoading())), 'incognito again');
+  assert.equal(await js('document.cookie'), '');
+  await bar("document.getElementById('incognito').click()");
+  await until(async () => (await incognito()) === 'false' && !(await main(({ wc }) => wc.isLoading())), 'normal again');
+  ok('incognito starts empty, still blocks ads, leaves no history or cookies, and gives the normal page back');
+  await main(({ win }) => win.setSize(520, 420));
+  await wait(200);
+  const removeMark = async (title) => {
+    await main(({ win }) => win.setSize(980, 420));
+    await wait(200);
+    await app.evaluate(({ Menu }) => {
+      const build = Menu.buildFromTemplate;
+      Menu.buildFromTemplate = (t) => { Menu.buildFromTemplate = build; t.find((i) => i.label === 'Remove Bookmark').click(); return { popup() {} }; };
+    });
+    const at = (await marks()).indexOf(title);
+    if (at >= 0) await bar(`document.querySelectorAll('#marks button')[${at}].dispatchEvent(new MouseEvent('contextmenu'))`);
+    else { await drop('more-marks', 'dropdown'); await choose((await rows()).indexOf(title), 'contextmenu'); }
+    await wait(300);
+  };
+  await app.evaluate(({ Menu, clipboard }) => {
+    globalThis.copied = null;
+    const write = clipboard.writeText;
+    clipboard.writeText = (t) => { globalThis.copied = t; clipboard.writeText = write; };
+    const build = Menu.buildFromTemplate;
+    Menu.buildFromTemplate = (t) => { Menu.buildFromTemplate = build; t.find((i) => i.label === 'Copy Link').click(); return { popup() {} }; };
+  });
+  await bar("document.querySelector('#marks button').dispatchEvent(new MouseEvent('contextmenu'))");
+  await until(() => app.evaluate(() => globalThis.copied), 'copied');
+  assert.equal(await app.evaluate(() => globalThis.copied), base + '/one');
+  ok('right-click copies a bookmark link');
+  await removeMark('/five');
+  await removeMark('/four');
+  assert.deepEqual(await marks(), ['/one', '/three']);
+  ok('extra bookmarks live in the dropdown, and right-click removes them there too');
+  await main(({ win }) => win.setSize(520, 420));
+  await wait(200);
+  const before = await main(({ win }) => win.getBounds());
+  await bar("document.getElementById('fill').click()");
+  await until(() => main(({ win }) => win.isSimpleFullScreen() || win.isMaximized()), 'full screen');
+  await until(() => bar("document.getElementById('fill').getAttribute('aria-label') === 'Leave full screen'"), 'button turned');
+  await wait(400);
+  assert.ok(await main(({ win, page }) => { const [w, h] = win.getContentSize(), b = page.getBounds(); return w > 1000 && b.width === w && b.y + b.height === h; }));
+  await bar("document.getElementById('fill').click()");
+  await until(async () => JSON.stringify(await main(({ win }) => win.getBounds())) === JSON.stringify(before), 'back to its size');
+  assert.equal(await main(({ win }) => win.isAlwaysOnTop()), true);
+  await bar("document.getElementById('minimize').click()");
+  await until(() => main(({ win }) => win.isMinimized()), 'minimized');
+  await app.evaluate(({ app }) => app.emit('activate'));
+  await until(() => main(({ win }) => !win.isMinimized() && win.isVisible()), 'comes back from the Dock');
+  await wait(600);
+  assert.deepEqual(await main(({ win }) => win.getBounds()), before);
+  ok('full screen, minimize and back');
+  const was = await url();
+  const inMessenger = (code) => app.evaluate(({ webContents }, code) => { const w = webContents.getAllWebContents().find((x) => x.getURL().endsWith('/messages/')); return w ? w.executeJavaScript(code, true) : null; }, code);
+  await bar("document.getElementById('messenger').click()");
+  await until(() => inMessenger("document.getElementById('talk')?.offsetWidth > 0 && !document.querySelector('[role=banner]').offsetWidth"), 'Messenger without the Facebook bar');
+  await wait(300);
+  assert.equal(await shown(), 'pin,mute,settings');
+  assert.ok(await bar("document.getElementById('settings').getBoundingClientRect().right <= innerWidth - 4"));
+  await shot('messenger.png');
+  await inMessenger("document.getElementById('out').click()");
+  await until(async () => (await url()).endsWith('/from-messenger'), 'a link in a message opens on the browser side');
+  assert.equal(await bar("document.getElementById('browser').getAttribute('aria-pressed')"), 'true');
+  await bar("document.getElementById('messenger').click()");
+  await wait(200);
+  await inMessenger("document.getElementById('feed').click()");
+  await until(async () => (await url()).endsWith('/somebody'), 'so does the rest of Facebook');
+  assert.ok(await inMessenger("document.getElementById('talk').textContent === 'Chats'"));
+  await goTo(new URL(was).pathname);
+  ok('Messenger sits beside the browser, and its links open in the browser');
   const heights = await main(async ({ win, page }) => {
     const seen = [];
     win.webContents.executeJavaScript("document.getElementById('fold').click()");
@@ -285,6 +440,15 @@ try {
   await bar("document.getElementById('chat').click()");
   await until(async () => (await chatState()) === 'true,true,true,true,true', 'chat back');
   ok('chat hides, also inside frames, and the video stays');
+  await goTo('/named');
+  const odd = () => js("['f', 'player-chat', 'odd'].map((id) => document.getElementById(id).getClientRects().length > 0).join()");
+  assert.equal(await odd(), 'true,true,true');
+  await bar("document.getElementById('chat').click()");
+  await until(async () => (await odd()) === 'true,false,false', 'unnamed chat hidden');
+  await bar("document.getElementById('chat').click()");
+  await until(async () => (await odd()) === 'true,true,true', 'and back');
+  await goTo('/stream');
+  ok('chats with other names, or that load late, hide too');
 
   await bar("document.getElementById('chat').click()");
   for (const p of ['/flex', '/grid']) {
@@ -311,6 +475,29 @@ try {
   assert.match(await bar("document.body.style.background"), /linear-gradient/);
   assert.equal(await prefs("document.getElementById('apply').disabled"), true);
   await wait(300);
+  await prefs("document.querySelector('#actions [value=mute]').click(); document.querySelector('#marks input').click(); document.getElementById('apply').click()");
+  await main(({ win }) => win.setSize(980, 420));
+  await until(async () => !(await shown()).includes('mute') && (await marks()).join() === '/three', 'unpinned in settings');
+  await prefs("document.getElementById('group-actions').click(); document.getElementById('group-marks').click(); document.getElementById('apply').click()");
+  await until(async () => (await shown()) === 'back,forward,more,more-marks,settings', 'all under two icons');
+  assert.equal(await bar("document.getElementById('lights').offsetWidth > 0"), true);
+  await prefs("document.getElementById('window-buttons').click(); document.getElementById('apply').click()");
+  await until(() => bar("document.getElementById('lights').offsetWidth === 0"), 'window buttons hidden');
+  await prefs("document.getElementById('window-buttons').click(); document.getElementById('apply').click()");
+  await until(() => bar("document.getElementById('lights').offsetWidth > 0"), 'window buttons back');
+  await wait(300);
+  await shot('grouped.png');
+  await drop('more', 'all buttons');
+  assert.equal((await rows()).length, 8);
+  await shot('grouped-menu.png');
+  await choose((await rows()).indexOf('History'));
+  await until(async () => (await rows())?.at(-1) === 'Clear history', 'history opens from the dropdown');
+  await press('box', 'Escape');
+  await prefs("document.getElementById('group-actions').click(); document.getElementById('group-marks').click(); document.querySelector('#actions [value=mute]').click(); document.querySelector('#marks input').click(); document.getElementById('apply').click()");
+  await until(async () => (await marks()).join() === '/one,/three' && (await shown()).includes('mute'), 'everything pinned again');
+  await main(({ win }) => win.setSize(520, 420));
+  await wait(200);
+  ok('settings choose what stays on the toolbar, or put it all under one icon');
   await shot('theme.png');
   capture(settingsAt, path.join(shots, 'settings.png'));
   await prefs("document.querySelectorAll('#marks button')[1].click()");
@@ -377,7 +564,11 @@ try {
   await bar("document.getElementById('pin').click()");
   await main(({ win }) => win.setBounds({ x: 260, y: 240, width: 620, height: 460 }));
   await wait(300);
-  await app.close();
+  // The red button closes the app with its last window.
+  const gone = new Promise((r) => app.process().once('exit', r));
+  await bar("setTimeout(() => document.getElementById('close').click(), 50); 0");
+  await Promise.race([gone, wait(8000).then(() => { throw new Error('the red button did not close the app'); })]);
+  ok('the red button closes the app');
   app = await launch();
   await until(async () => (await url()).endsWith('/home'), 'home page at start');
   assert.deepEqual(await main(({ win }) => win.getBounds()), { x: 260, y: 240, width: 620, height: 460 });

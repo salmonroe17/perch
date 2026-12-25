@@ -19,12 +19,80 @@ function fold(open) {
   } else shutting = setTimeout(() => { bar.hidden = true; }, 220);
   bar.classList.toggle('shut', !open);
 }
+// The buttons a person can move into the dropdown.
+const ACTIONS = ['home', 'pin', 'mute', 'ads', 'popups', 'chat', 'history', 'incognito'];
+const NAMES = { home: 'Home', history: 'History' };
+const buttonOf = (id) => [...$('extensions').shadowRoot.querySelectorAll('.action')].find((b) => b.id === id);
+let drawn = null, open = null, shut = { kind: null, at: 0 };
+const extensionsTucked = () => drawn.groupActions && drawn.extensions;
+function menuItems(kind) {
+  if (kind === 'marks') {
+    return [...drawn.marks.map((m, i) => ({ id: 'mark:' + i, label: m.title, image: m.icon, icon: 'globe', shown: shownMarks.has(i) })).filter((m) => !m.shown),
+      { id: 'add', label: 'Bookmark this page', icon: 'plus' }];
+  }
+  const items = (drawn.messenger ? ['pin', 'mute'] : ACTIONS).filter((id) => $(id).hidden).map((id) => ({
+    id, label: NAMES[id] || $(id).dataset.tip, icon: $(id).querySelector('use').getAttribute('href').slice(1),
+    pressed: $(id).getAttribute('aria-pressed') === null ? null : $(id).getAttribute('aria-pressed') === 'true',
+  }));
+  if (extensionsTucked()) {
+    for (const b of $('extensions').shadowRoot.querySelectorAll('.action')) {
+      items.push({ id: 'ext:' + b.id, label: tipOf(b), icon: 'puzzle-piece', image: /url\("(.+)"\)/.exec(getComputedStyle(b).backgroundImage)?.[1] });
+    }
+  }
+  return items;
+}
+// Whatever isn't pinned goes in a dropdown, and so does what doesn't fit.
+let shownMarks = new Set();
+function arrange() {
+  const d = drawn;
+  // Beside Messenger, only the buttons that aren't about the web page make sense.
+  const all = d.messenger ? ['pin', 'mute'] : ACTIONS;
+  const acts = d.groupActions ? [] : all.filter((id) => !d.unpinned.includes(id));
+  const marks = d.messenger || d.groupMarks ? [] : d.marks.flatMap((m, i) => (m.pinned ? [i] : []));
+  const more = () => d.groupActions || acts.length < all.length;
+  const moreMarks = () => !d.messenger && (d.groupMarks || marks.length < d.marks.length);
+  // Each button takes 32; the address field, line, edges and the Browser and Messenger pair take 170.
+  const width = () => 170 + 32 * (3 + acts.length + marks.length + more() + (moreMarks() || d.canAdd) + (d.extensions && !d.groupActions ? 1 : 0));
+  while (width() > innerWidth && (acts.length || marks.length)) (acts.length ? acts : marks).pop();
+  for (const id of ACTIONS) $(id).hidden = !acts.includes(id);
+  $('more').hidden = !more();
+  $('more-marks').hidden = !moreMarks();
+  $('add').hidden = d.messenger || !d.canAdd || moreMarks(); // the dropdown has it too
+  for (const id of ['back', 'forward', 'url', 'line']) $(id).hidden = d.messenger;
+  shownMarks = new Set(marks);
+}
+function showMenu(kind, refresh) {
+  const own = $({ marks: 'more-marks', history: 'history', actions: 'more' }[kind]);
+  const r = (own.hidden ? $('more') : own).getBoundingClientRect();
+  perch.send('menu', { kind, refresh, center: r.left + r.width / 2, items: kind === 'history' ? [] : menuItems(kind) }); // the app keeps the history
+}
+function toggleMenu(kind) {
+  // Pressing the button already closed an open dropdown, by taking the focus.
+  if (shut.kind === kind && performance.now() - shut.at < 400) return void (shut.kind = null);
+  open = kind;
+  showMenu(kind);
+}
+perch.onMenuClosed(() => { shut = { kind: open, at: performance.now() }; open = null; });
+perch.onPick(({ id, right }) => {
+  const [kind, rest] = id.split(/:(.*)/);
+  if (kind === 'mark') perch.send(right ? 'mark-menu' : 'visit', Number(rest));
+  else if (right) return;
+  else if (kind === 'ext') buttonOf(rest)?.click();
+  else $(id).click();
+});
 let address = '';
-perch.onDraw((d) => {
+let was = innerWidth;
+addEventListener('resize', () => { if (drawn && innerWidth !== was) { was = innerWidth; draw(drawn); } });
+perch.onDraw(draw);
+function draw(d) {
+  drawn = d;
   document.body.classList.toggle('dark', d.dark);
   fold(d.open);
   label($('fold'), d.open ? 'Hide toolbar' : 'Show toolbar');
   $('fold').setAttribute('aria-expanded', d.open);
+  $('lights').hidden = !d.windowButtons;
+  icon($('fill'), d.filled ? 'arrows-in-simple-bold' : 'arrows-out-simple-bold');
+  label($('fill'), d.filled ? 'Leave full screen' : 'Full screen');
   icon($('ads'), d.ads ? 'shield-check-fill' : 'shield-slash');
   label($('ads'), d.ads ? 'Ad blocker is on' : 'Ad blocker is off');
   $('ads').setAttribute('aria-pressed', d.ads);
@@ -35,8 +103,19 @@ perch.onDraw((d) => {
   icon($('chat'), d.chatOff ? 'chat-circle-slash-fill' : 'chat-circle');
   label($('chat'), d.chatOff ? 'Chat is hidden on this site' : 'Hide chat on this site');
   $('chat').setAttribute('aria-pressed', d.chatOff);
+  $('bar').classList.toggle('messenger', d.messenger);
+  $('browser').setAttribute('aria-pressed', !d.messenger);
+  $('messenger').setAttribute('aria-pressed', d.messenger);
   $('extensions').setAttribute('tab', d.tab);
   $('extensions').classList.toggle('none', !d.extensions);
+  $('extensions').classList.toggle('tucked', !!extensionsTucked());
+  label($('history'), 'History');
+  icon($('incognito'), d.incognito ? 'detective-fill' : 'detective');
+  label($('incognito'), d.incognito ? 'Incognito is on' : 'Incognito is off');
+  $('incognito').setAttribute('aria-pressed', d.incognito);
+  label($('more'), 'More buttons');
+  label($('more-marks'), 'Bookmarks');
+  arrange();
   icon($('pin'), d.onTop ? 'push-pin-fill' : 'push-pin-slash');
   label($('pin'), d.onTop ? 'Floats above everything' : 'Acts like a normal window');
   $('pin').setAttribute('aria-pressed', d.onTop);
@@ -44,12 +123,12 @@ perch.onDraw((d) => {
   $('popups').setAttribute('aria-pressed', d.popupsBlocked);
   // Sized to the bar, so a gradient isn't stretched down behind the page.
   document.body.style.background = d.theme ? `${d.theme} 0 0 / 100% 52px no-repeat` : '';
-  $('add').style.display = d.canAdd ? '' : 'none';
   $('back').disabled = !d.canBack;
   $('forward').disabled = !d.canForward;
   address = d.address;
   if (document.activeElement !== $('url')) $('url').value = address;
-  $('marks').replaceChildren(...d.marks.map((m, i) => {
+  $('marks').replaceChildren(...d.marks.flatMap((m, i) => {
+    if (!shownMarks.has(i)) return [];
     const b = document.createElement('button');
     label(b, m.title);
     b.append(markIcon(m));
@@ -57,13 +136,21 @@ perch.onDraw((d) => {
     b.oncontextmenu = (e) => { e.preventDefault(); perch.send('mark-menu', i); };
     return b;
   }));
-});
+  if (open) showMenu(open, true);
+}
 $('fold').onclick = () => perch.send('fold');
+for (const id of ['close', 'minimize', 'fill']) $(id).onclick = () => perch.send(id);
 $('ads').onclick = () => perch.send('ads');
+$('browser').onclick = () => perch.send('browser');
+$('messenger').onclick = () => perch.send('messenger');
 $('pin').onclick = () => perch.send('pin');
 $('mute').onclick = () => perch.send('mute');
 $('popups').onclick = () => perch.send('popups');
 $('chat').onclick = () => perch.send('chat');
+$('more').onclick = () => toggleMenu('actions');
+$('history').onclick = () => toggleMenu('history');
+$('incognito').onclick = () => perch.send('incognito');
+$('more-marks').onclick = () => toggleMenu('marks');
 $('settings').onclick = () => perch.send('settings');
 $('add').onclick = () => perch.send('add');
 $('home').onclick = () => perch.send('home');

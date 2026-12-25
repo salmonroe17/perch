@@ -1,12 +1,13 @@
 // Hides a site's chat, in the page and in the frames streams are embedded in.
 // Broad on purpose: it only runs on sites where the button was pressed.
-const VIDEO = 'video, main, iframe[allowfullscreen], iframe[allow*="fullscreen"], [id*="player" i], [class*="player" i]';
 const named = ['id', 'class', 'data-a-target', 'data-testid'].map((a) => `[${a}*="chat" i]`).join();
-const services = ['chat', 'cbox.ws', 'tlk.io', 'widgetbot', 'discord.com/widget', 'xat.com', 'arena.im', 'rumbletalk']
+const services = ['chat', 'cbox.ws', 'tlk.io', 'widgetbot', 'discord.com/widget', 'xat.com', 'arena.im', 'rumbletalk', 'bantertalks']
   .map((s) => `iframe[src*="${s}" i]`).join();
+// What must stay: anything holding the video, unless that too is part of a chat.
+const VIDEO = `video, main, :is(iframe[allowfullscreen], iframe[allow*="fullscreen"], [id*="player" i], [class*="player" i]):not(${named}, ${services}, [data-perch-chat])`;
 const CSS = `
   :is(${named}):not(html, body, main, video, :has(${VIDEO})),
-  ${services},
+  ${services}, iframe[data-perch-chat],
   ytd-live-chat-frame, .channel-root__right-column { display: none !important; }`;
 
 const WIDE = `
@@ -89,7 +90,7 @@ function stretch(css, hidden, on) {
   };
   let timer;
   const watcher = new MutationObserver(() => { timer ||= setTimeout(() => { timer = 0; fit(); }, 400); });
-  window.__perchChat = { sheet: mine, watcher };
+  window.__perchChat = { sheet: mine, watcher, fit };
   watcher.observe(document.documentElement, { childList: true, subtree: true });
   fit();
   dispatchEvent(new Event('resize'));
@@ -97,7 +98,38 @@ function stretch(css, hidden, on) {
 const HIDDEN = CSS.trim().split(' { display')[0];
 const script = (on) => `(${stretch})(${JSON.stringify(CSS + WIDE)}, ${JSON.stringify(HIDDEN)}, ${on})`;
 
+// Chats come from many services, so an embedded frame is also judged by what is
+// in it: a box to write a message in, and no video. Chats can take a while to
+// draw theirs, so this waits for one.
+function looksLikeChat() {
+  return window.__perchAsked ||= new Promise((done) => {
+    let left = 40;
+    const look = () => {
+      const box = [...document.querySelectorAll('input, textarea, [contenteditable=true]')].some((el) => el.offsetWidth
+        && /\b(chat|messages?|say something|type here)\b/i.test([el.placeholder, el.getAttribute('aria-label'), el.dataset.placeholder].join(' ')));
+      if (box && !document.querySelector('video')) return done(true);
+      if (left--) return setTimeout(look, 500);
+      window.__perchAsked = null;
+      done(false);
+    };
+    look();
+  });
+}
+// Runs in the page around that frame.
+function mark(url) {
+  const src = new URL(url);
+  const frames = [...document.querySelectorAll('iframe')].filter((f) => { try { return new URL(f.src).origin === src.origin; } catch { return false; } });
+  const exact = frames.filter((f) => new URL(f.src).pathname === src.pathname);
+  for (const f of exact.length ? exact : frames.length === 1 ? frames : []) f.setAttribute('data-perch-chat', '');
+  window.__perchChat?.fit();
+}
+
 function apply(wc, on) {
-  for (const frame of wc.mainFrame.framesInSubtree) frame.executeJavaScript(script(on)).catch(() => {});
+  for (const frame of wc.mainFrame.framesInSubtree) {
+    frame.executeJavaScript(script(on)).catch(() => {});
+    if (!on || !frame.parent || !/^https?:/.test(frame.url)) continue;
+    const { url, parent } = frame;
+    frame.executeJavaScript(`(${looksLikeChat})()`).then((yes) => yes && parent.executeJavaScript(`(${mark})(${JSON.stringify(url)})`)).catch(() => {});
+  }
 }
 module.exports = { apply };

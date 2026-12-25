@@ -7,6 +7,8 @@ const adblock = require('./adblock');
 const mute = require('./mute');
 const chat = require('./chat');
 const extensions = require('./extensions');
+const history = require('./history');
+const messenger = require('./messenger');
 const popups = require('./popups');
 const { THEMES, themeOf } = require('./themes');
 
@@ -18,8 +20,11 @@ const TOGGLE = 'Alt+Shift+Space';
 const STRIP = 16; // height of the bar the window is dragged by
 const TOOLBAR = 36; // extra height when the toolbar is open
 const SLIDE = 220; // milliseconds; strip.html uses the same
-const MAX_BOOKMARKS = 3;
+const MAX_BOOKMARKS = 40;
+const MAX_PINNED = 3; // bookmarks on the toolbar itself; the rest are in its dropdown
+const ACTIONS = ['home', 'pin', 'mute', 'ads', 'popups', 'chat', 'history', 'incognito']; // buttons that can move into a dropdown
 const BOX = { width: 584, height: 68 };
+const MENU = { width: 264, wide: 360, row: 34, around: 36, most: 12 }; // sizes from box.html
 const file = (name) => path.join(__dirname, name);
 
 if (process.env.PERCH_DATA) app.setPath('userData', process.env.PERCH_DATA); // tests
@@ -54,17 +59,28 @@ function writeState() {
   clearTimeout(saveTimer);
   try { fs.writeFileSync(statePath(), JSON.stringify(state)); } catch (e) { console.error(e); }
 }
+// Covers the whole display. A Mac's own full screen would lose the floating.
+const isFilled = (win) => (MAC ? win.isSimpleFullScreen() : win.isMaximized());
+function fill(shell) {
+  const { win } = shell, on = !isFilled(win);
+  if (MAC) win.setSimpleFullScreen(on);
+  else if (on) win.maximize();
+  else win.unmaximize();
+  if (!on) float(win);
+  shell.layout();
+  shell.draw();
+}
 function remember(shell) {
   if (shell !== last || shell.win.isDestroyed()) return;
-  state.bounds = shell.win.getBounds();
+  if (!isFilled(shell.win) && !shell.win.isMinimized()) state.bounds = shell.win.getBounds();
   const url = shell.page.webContents.getURL();
-  if (/^https?:/.test(url)) state.url = url;
+  if (!shell.private && /^https?:/.test(url)) state.url = url;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(writeState, 400);
 }
 function savedBounds() {
   const b = state.bounds;
-  if (!b) return { width: 600, height: 640 };
+  if (!b) return { width: 640, height: 640 };
   const a = screen.getDisplayMatching(b).workArea;
   const width = Math.min(b.width, a.width), height = Math.min(b.height, a.height);
   return {
@@ -83,18 +99,149 @@ function float(win) {
   if (MAC) win.setVisibleOnAllWorkspaces(onTop(), { visibleOnFullScreen: true, skipTransformProcessType: true });
 }
 
-function openWindow(url) {
+// The web page itself. A window gets a new one when incognito is switched.
+function newPage(shell) {
+  const { win } = shell;
+  const page = new WebContentsView(shell.private ? { webPreferences: { session: shell.private } } : {});
+  const wc = page.webContents;
+  shell.page = page;
+  shell.icon = shell.theme = null;
+  const hidden = !!shell.private; // fixed now: the window can switch before this page is gone
+  win.contentView.addChildView(page);
+  if (shell.box) win.contentView.addChildView(shell.box); // back on top
+  if (!shell.private) extensions.addTab(wc, win);
+  wc.on('did-change-theme-color', (_e, color) => { shell.theme = color; shell.paint(); });
+  wc.on('page-favicon-updated', (_e, urls) => {
+    shell.icon = urls[0];
+    const mark = bookmarks().find((b) => !b.icon && b.url === wc.getURL());
+    if (mark) fillIcon(mark, shell.icon);
+  });
+  wc.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) shell.icon = null; });
+  // Each frame gets this as it arrives; streams often sit in frames of their own.
+  const hideChat = () => { if (chatOff(shell)) chat.apply(wc, true); };
+  wc.on('dom-ready', hideChat);
+  wc.on('did-frame-finish-load', hideChat);
+  wc.on('frame-created', (_e, { frame }) => frame?.on('dom-ready', hideChat));
+  wc.on('page-title-updated', (_e, title) => {
+    win.setTitle(title);
+    if (!hidden) history.name(wc.getURL(), title);
+  });
+  const arrived = (url) => {
+    if (shell.page !== page) return; // the page being replaced
+    if (!hidden) history.add(url, wc.getTitle());
+    remember(shell);
+    shell.draw();
+  };
+  wc.on('did-navigate', (_e, url) => arrived(url));
+  wc.on('did-navigate-in-page', (_e, url, isMain) => { if (isMain) arrived(url); });
+  // Full-screen video fills this window rather than the whole display.
+  wc.on('enter-html-full-screen', () => { if (shell.page === page) { shell.full = true; shell.layout(); } });
+  wc.on('leave-html-full-screen', () => { if (shell.page === page) { shell.full = false; shell.layout(); } });
+  wirePage(wc, win);
+}
+
+// Incognito: one session, shared by private windows, that lives only in memory.
+// It is emptied when the last of them closes or switches back.
+let privateSession = null, privateCount = 0;
+function startPrivate() {
+  if (!privateSession) {
+    privateSession = session.fromPartition('incognito-' + ++privateCount);
+    adblock.join(privateSession);
+    wirePermissions(privateSession);
+  }
+  return privateSession;
+}
+function tidyPrivate() {
+  const old = privateSession;
+  if (!old || [...shells].some((s) => s.private)) return;
+  privateSession = null;
+  privateChat = [];
+  adblock.leave(old);
+  Promise.all([old.clearStorageData(), old.clearCache(), old.clearAuthCache()]).catch(console.error);
+}
+function switchIncognito(shell) {
+  const old = shell.page;
+  // Going private keeps the page; coming back returns to the last normal one.
+  const url = shell.private ? shell.before : addressOf(old.webContents);
+  shell.before = url;
+  shell.private = shell.private ? null : startPrivate();
+  shell.full = false;
+  closeBox(shell);
+  newPage(shell);
+  shell.layout();
+  shell.paint();
+  shell.win.contentView.removeChildView(old);
+  old.webContents.close();
+  tidyPrivate();
+  shell.page.webContents.loadURL(/^https?:/.test(url) ? url : home()).catch(() => {});
+  shell.page.webContents.focus();
+}
+
+// ---------- Messenger, beside the web page ----------
+
+const front = (shell) => (shell?.onMessenger ? shell.messenger : shell?.page);
+function show(shell, onMessenger) {
+  if (!shell || shell.onMessenger === onMessenger) return;
+  closeBox(shell);
+  if (onMessenger) shell.messenger ||= newMessenger(shell); // made on first use
+  shell.full = false;
+  front(shell).setVisible(false); // it goes on playing, but isn't drawn
+  shell.onMessenger = onMessenger;
+  shell.layout();
+  front(shell).setVisible(true);
+  shell.draw();
+  front(shell).webContents.focus();
+}
+function newMessenger(shell) {
+  const view = new WebContentsView();
+  const wc = view.webContents;
+  shell.win.contentView.addChildView(view);
+  if (shell.box) shell.win.contentView.addChildView(shell.box); // back on top
+  wirePage(wc, shell.win);
+  const leave = (url) => {
+    show(shell, false);
+    shell.page.webContents.loadURL(messenger.real(url)).catch(() => {});
+  };
+  // Calls get a window of their own; other links open on the browser side.
+  wc.setWindowOpenHandler(({ url }) => {
+    if (messenger.isCall(url)) return { action: 'allow', overrideBrowserWindowOptions: { fullscreenable: false, alwaysOnTop: onTop(), autoHideMenuBar: true } };
+    if (messenger.isChat(url)) wc.loadURL(url).catch(() => {});
+    else if (/^https?:/.test(url)) leave(url);
+    return { action: 'deny' };
+  });
+  wc.on('will-navigate', (d) => {
+    if (!d.isMainFrame || messenger.belongs(d.url)) return;
+    d.preventDefault();
+    if (/^https?:/.test(d.url)) leave(d.url);
+  });
+  // Facebook also changes pages without a real navigation.
+  wc.on('did-navigate-in-page', (_e, url, isMain) => {
+    if (!isMain || messenger.belongs(url)) return;
+    wc.navigationHistory.goBack();
+    leave(url);
+  });
+  // Signing in can end on the news feed.
+  wc.on('did-navigate', async (_e, url) => {
+    if (messenger.isFront(url) && (await wc.session.cookies.get({ url, name: 'c_user' })).length) wc.loadURL(messenger.HOME).catch(() => {});
+  });
+  wc.on('dom-ready', () => { if (messenger.isChat(wc.getURL())) wc.insertCSS(messenger.CSS).catch(() => {}); });
+  wc.on('enter-html-full-screen', () => { shell.full = true; shell.layout(); });
+  wc.on('leave-html-full-screen', () => { shell.full = false; shell.layout(); });
+  wc.loadURL(messenger.HOME).catch(() => {});
+  return view;
+}
+
+// `ses` is the incognito session, for a private window.
+function openWindow(url, ses = null) {
   const bounds = savedBounds();
   if (last && !last.win.isDestroyed()) { bounds.x += 28; bounds.y += 28; }
   const win = new BrowserWindow({
-    ...bounds, minWidth: 512, minHeight: 160, show: false,
+    ...bounds, minWidth: 360, minHeight: 160, show: false,
     webPreferences: { preload: file('strip-preload.js'), sandbox: false } /* our own page; the preload needs a module */,
     ...KIND, frame: false, fullscreenable: false, title: 'Perch',
   });
   float(win);
-  const page = new WebContentsView();
-  win.contentView.addChildView(page);
-  const shell = { win, page, box: null, full: false, top: null, theme: null, icon: null };
+  const shell = { win, page: null, messenger: null, onMessenger: false, private: ses, box: null, menu: null, full: false, top: null, theme: null, icon: null };
   shells.add(shell);
   last = shell;
 
@@ -107,11 +254,15 @@ function openWindow(url) {
     clearTimeout(settle);
     if (slide && !systemPreferences.getAnimationSettings().prefersReducedMotion) {
       const height = h - Math.min(top, shell.top);
-      page.setBounds({ x: 0, y: shell.top, width: w, height });
-      page.setBounds({ x: 0, y: top, width: w, height }, { animate: { duration: SLIDE, easing: 'ease-in-out' } });
+      front(shell).setBounds({ x: 0, y: shell.top, width: w, height });
+      front(shell).setBounds({ x: 0, y: top, width: w, height }, { animate: { duration: SLIDE, easing: 'ease-in-out' } });
       settle = setTimeout(() => { if (!win.isDestroyed()) layout(); }, SLIDE + 20);
-    } else page.setBounds({ x: 0, y: top, width: w, height: h - top });
+    } else front(shell).setBounds({ x: 0, y: top, width: w, height: h - top });
     shell.top = top;
+    if (shell.menu) {
+      const width = Math.min(shell.menu.wide ? MENU.wide : MENU.width, w), height = Math.min(Math.min(shell.menu.items.length, MENU.most) * MENU.row + MENU.around, h - top);
+      return shell.box.setBounds({ x: Math.round(Math.max(0, Math.min(shell.menu.center - width / 2, w - width))), y: top, width, height });
+    }
     const bw = Math.min(BOX.width, w);
     shell.box?.setBounds({ x: Math.round((w - bw) / 2), y: top, width: bw, height: BOX.height });
   };
@@ -128,13 +279,14 @@ function openWindow(url) {
   shell.draw = () => {
     if (win.isDestroyed()) return;
     win.webContents.send('draw', {
-      open: state.toolbar !== false, ads: state.blockAds !== false, muted, chatOff: chatOff(shell), onTop: onTop(), theme: themeOf(state.theme)?.css || null, popupsBlocked: popupsBlocked(), tab: page.webContents.id, extensions: extensions.list().length, dark: shell.dark,
-      address: addressOf(page.webContents),
-      canBack: page.webContents.navigationHistory.canGoBack(), canForward: page.webContents.navigationHistory.canGoForward(),
+      open: state.toolbar !== false, ads: state.blockAds !== false, muted, chatOff: chatOff(shell), onTop: onTop(), filled: isFilled(win), ...toolbarChoices(), theme: themeOf(state.theme)?.css || null, popupsBlocked: popupsBlocked(), tab: shell.page.webContents.id, messenger: shell.onMessenger, extensions: shell.private || shell.onMessenger ? 0 : extensions.list().length, incognito: !!shell.private, dark: shell.dark,
+      address: addressOf(shell.page.webContents),
+      canBack: shell.page.webContents.navigationHistory.canGoBack(), canForward: shell.page.webContents.navigationHistory.canGoForward(),
       marks: drawnMarks(), canAdd: bookmarks().length < MAX_BOOKMARKS,
     });
   };
   win.webContents.on('did-finish-load', shell.draw);
+  newPage(shell);
   layout();
   paint();
   nativeTheme.on('updated', paint);
@@ -142,60 +294,43 @@ function openWindow(url) {
   win.on('move', () => { shell.tip?.hide(); remember(shell); });
   win.on('focus', () => {
     last = shell;
-    extensions.selectTab(wc);
-    (shell.box?.getVisible() ? shell.box : page).webContents.focus();
+    if (!shell.private) extensions.selectTab(shell.page.webContents);
+    (shell.box?.getVisible() ? shell.box : front(shell)).webContents.focus();
   });
   win.on('closed', () => {
     nativeTheme.off('updated', paint);
     shells.delete(shell);
     if (last === shell) last = [...shells].at(-1) || null;
-    page.webContents?.close();
+    shell.page.webContents?.close();
+    shell.messenger?.webContents?.close();
+    tidyPrivate();
     clearTimeout(settle);
     if (shell.tip && !shell.tip.isDestroyed()) shell.tip.destroy();
     shell.box?.webContents?.close();
   });
 
-  const wc = page.webContents;
-  extensions.addTab(wc, win);
-  wc.on('did-change-theme-color', (_e, color) => { shell.theme = color; paint(); });
-  wc.on('page-favicon-updated', (_e, urls) => {
-    shell.icon = urls[0];
-    const mark = bookmarks().find((b) => !b.icon && b.url === wc.getURL());
-    if (mark) fillIcon(mark, shell.icon);
-  });
-  wc.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) shell.icon = null; });
-  // Each frame gets this as it arrives; streams often sit in frames of their own.
-  const hideChat = () => { if (chatOff(shell)) chat.apply(wc, true); };
-  wc.on('dom-ready', hideChat);
-  wc.on('did-frame-finish-load', hideChat);
-  wc.on('frame-created', (_e, { frame }) => frame?.on('dom-ready', hideChat));
-  wc.on('page-title-updated', (_e, title) => win.setTitle(title));
-  for (const e of ['did-navigate', 'did-navigate-in-page']) wc.on(e, () => { remember(shell); shell.draw(); });
-  // Full-screen video fills this window rather than the whole display.
-  wc.on('enter-html-full-screen', () => { shell.full = true; layout(); });
-  wc.on('leave-html-full-screen', () => { shell.full = false; layout(); });
-  wirePage(wc, win);
   wireKeys(win.webContents, win);
   // Back and forward buttons on Windows mice and keyboards.
   win.on('app-command', (_e, name) => {
+    const wc = front(shell).webContents;
     if (name === 'browser-backward') wc.navigationHistory.goBack();
     if (name === 'browser-forward') wc.navigationHistory.goForward();
   });
 
   win.loadFile(file('strip.html'));
-  wc.loadURL(url || (state.start !== 'home' && state.url) || home()).catch(() => {});
+  shell.page.webContents.loadURL(url || (state.start !== 'home' && state.url) || home()).catch(() => {});
   win.show();
-  wc.focus();
+  shell.page.webContents.focus();
   return shell;
 }
 
 function toggle() {
   const all = [...shells];
   if (!all.length) return openWindow();
-  if (all.some((s) => s.win.isVisible())) all.forEach((s) => s.win.hide());
+  if (all.some((s) => s.win.isVisible() && !s.win.isMinimized())) all.forEach((s) => s.win.hide());
   else {
     all.forEach((s) => s.win.showInactive());
-    last.win.show();
+    bring(last.win);
   }
 }
 
@@ -217,6 +352,7 @@ async function boxOf(shell) {
     shell.win.contentView.addChildView(box);
     shell.layout();
     wireKeys(box.webContents, shell.win);
+    box.webContents.on('blur', () => { if (shell.menu) closeBox(shell, true); });
     shell.boxReady = box.webContents.loadFile(file('box.html'));
   }
   await shell.boxReady;
@@ -230,17 +366,26 @@ async function openBox(shell, mode) {
     shell.win.webContents.send('type');
     return;
   }
+  if (shell.menu) closeBox(shell);
   const box = await boxOf(shell);
   if (shell.win.isDestroyed()) return;
   box.setVisible(true);
   box.webContents.focus();
   box.webContents.send('open', { mode, value: mode === 'address' ? addressOf(shell.page.webContents) : '' });
 }
-function closeBox(shell) {
-  if (!shell) return;
-  shell.page.webContents.stopFindInPage('keepSelection');
+function closeBox(shell, leaveFocus) {
+  if (!shell || shell.win.isDestroyed()) return;
+  if (shell.menu) {
+    shell.menu = null;
+    shell.box.setVisible(false);
+    shell.layout();
+    shell.win.webContents.send('menu-closed');
+    if (!leaveFocus) front(shell).webContents.focus();
+    return;
+  }
+  front(shell).webContents.stopFindInPage('keepSelection');
   shell.box?.setVisible(false);
-  shell.page.webContents.focus();
+  front(shell).webContents.focus();
 }
 const fromBox = (e) => [...shells].find((s) => s.box?.webContents === e.sender);
 ipcMain.on('go', (e, text) => {
@@ -251,17 +396,30 @@ ipcMain.on('go', (e, text) => {
   shell.page.webContents.loadURL(url).catch(() => {});
 });
 ipcMain.on('find', (e, text, forward, fresh) => {
-  const wc = fromBox(e)?.page.webContents;
+  const wc = front(fromBox(e))?.webContents;
   if (!wc) return;
   if (text) wc.findInPage(String(text), { forward: !!forward, findNext: !!fresh });
   else wc.stopFindInPage('clearSelection');
 });
 ipcMain.on('close-box', (e) => closeBox(fromBox(e)));
+// A dropdown's choice goes back to the toolbar, which presses its own button.
+ipcMain.on('menu-pick', (e, id, right, stay) => {
+  const shell = fromBox(e);
+  if (!shell?.menu) return;
+  const page = /^history:(\d+)$/.exec(id) && history.all()[id.slice(8)];
+  if (!stay) closeBox(shell, id === 'history');
+  if (page) return right || shell.page.webContents.loadURL(page.url).catch(() => {});
+  if (id === 'history-clear') return history.clear();
+  shell.win.webContents.send('pick', { id: String(id), right: !!right });
+});
 
 // ---------- toolbar ----------
 
 const bookmarks = () => (Array.isArray(state.bookmarks) ? state.bookmarks : []).slice(0, MAX_BOOKMARKS);
-const drawnMarks = () => bookmarks().map(({ title, icon }) => ({ title, icon }));
+const pinnedMarks = () => bookmarks().filter((b) => b.pinned !== false).slice(0, MAX_PINNED);
+const drawnMarks = () => bookmarks().map((b) => ({ url: b.url, title: b.title, icon: b.icon, pinned: pinnedMarks().includes(b) }));
+const unpinned = () => ACTIONS.filter((id) => Array.isArray(state.unpinned) && state.unpinned.includes(id));
+const toolbarChoices = () => ({ unpinned: unpinned(), groupActions: !!state.groupActions, groupMarks: !!state.groupMarks, windowButtons: state.windowButtons !== false });
 const redraw = () => { for (const s of shells) { s.layout(true); s.draw(); } drawSettings(); };
 function change(values) {
   Object.assign(state, values);
@@ -283,7 +441,7 @@ const strip = (name, run) => ipcMain.on(name, (e, i) => {
   const shell = [...shells].find((s) => s.win.webContents === e.sender);
   if (shell) run(shell, i);
 });
-strip('fold', (shell) => { foldToolbar(); shell.page.webContents.focus(); });
+strip('fold', (shell) => { foldToolbar(); front(shell).webContents.focus(); });
 let muted = false; // never remembered: Perch always starts with other apps audible
 strip('mute', (shell) => mute.set(!mute.isOn(), (on) => { muted = on; redraw(); }, (why) => dialog.showMessageBox(shell.win, {
   message: 'Other apps could not be muted', detail: why || 'The helper stopped unexpectedly.',
@@ -292,19 +450,51 @@ const popupsBlocked = () => state.blockPopups !== false;
 strip('popups', () => change({ blockPopups: !popupsBlocked() }));
 // Sites whose chat is hidden, by host name.
 const hostOf = (shell) => { try { return new URL(addressOf(shell.page.webContents)).hostname; } catch { return ''; } };
-const chatSites = () => (Array.isArray(state.chatOff) ? state.chatOff : []);
-const chatOff = (shell) => chatSites().includes(hostOf(shell));
+let privateChat = []; // the same for incognito, never saved
+const chatSites = (shell) => (shell.private ? privateChat : Array.isArray(state.chatOff) ? state.chatOff : []);
+const chatOff = (shell) => chatSites(shell).includes(hostOf(shell));
 strip('chat', (shell) => {
   const host = hostOf(shell);
   if (!host) return;
   const off = !chatOff(shell);
-  change({ chatOff: off ? [...chatSites(), host] : chatSites().filter((h) => h !== host) });
-  for (const s of shells) if (hostOf(s) === host) chat.apply(s.page.webContents, off);
+  const sites = off ? [...chatSites(shell), host] : chatSites(shell).filter((h) => h !== host);
+  if (shell.private) privateChat = sites;
+  change(shell.private ? {} : { chatOff: sites });
+  for (const s of shells) if (hostOf(s) === host && !s.private === !shell.private) chat.apply(s.page.webContents, off);
 });
 strip('pin', () => {
   change({ onTop: !onTop() });
   for (const win of BaseWindow.getAllWindows()) float(win);
 });
+function historyItems() {
+  const items = history.all().slice(0, 100).map((p, i) => ({
+    id: 'history:' + i, label: p.title || p.url, sub: new URL(p.url).hostname.replace(/^www\./, ''), icon: 'globe',
+  }));
+  return items.length ? [...items, { id: 'history-clear', label: 'Clear history', icon: 'trash', foot: true }]
+    : [{ id: '', label: 'No pages yet', icon: 'clock-counter-clockwise', disabled: true }];
+}
+strip('menu', async (shell, m) => {
+  if (m.refresh && !shell.menu) return;
+  const items = m.kind === 'history' ? historyItems() : m.items;
+  shell.menu = { items, center: Number(m.center) || 0, wide: m.kind === 'history' };
+  const box = await boxOf(shell);
+  if (shell.win.isDestroyed() || !shell.menu) return;
+  shell.layout();
+  box.webContents.send('open', { mode: 'menu', items, refresh: !!m.refresh });
+  if (m.refresh) return;
+  box.setVisible(true);
+  box.webContents.focus();
+});
+// The red button closes the app with its last window.
+strip('close', (shell) => {
+  shell.win.once('closed', () => { if (!shells.size) app.quit(); });
+  shell.win.close();
+});
+strip('minimize', (shell) => shell.win.minimize());
+strip('fill', fill);
+strip('browser', (shell) => show(shell, false));
+strip('messenger', (shell) => show(shell, true));
+strip('incognito', switchIncognito);
 strip('settings', () => openSettings());
 strip('tip', (shell, tip) => {
   if (!tip || !shell.win.isVisible()) return shell.tip?.hide();
@@ -331,7 +521,7 @@ strip('tip', (shell, tip) => {
 strip('home', (shell) => { shell.page.webContents.loadURL(home()).catch(() => {}); });
 strip('back', (shell) => shell.page.webContents.navigationHistory.goBack());
 strip('forward', (shell) => shell.page.webContents.navigationHistory.goForward());
-strip('leave', (shell) => shell.page.webContents.focus());
+strip('leave', (shell) => front(shell).webContents.focus());
 strip('type', (shell, text) => {
   const url = toUrl(String(text));
   if (!url) return;
@@ -354,7 +544,7 @@ strip('add', async (shell) => {
   const wc = shell.page.webContents;
   const url = wc.getURL();
   if (!/^https?:/.test(url) || bookmarks().length >= MAX_BOOKMARKS || bookmarks().some((b) => b.url === url)) return;
-  const mark = { url, title: wc.getTitle() || new URL(url).hostname, icon: null };
+  const mark = { url, title: wc.getTitle() || new URL(url).hostname, icon: null, pinned: pinnedMarks().length < MAX_PINNED };
   const icon = shell.icon;
   change({ bookmarks: [...bookmarks(), mark] });
   await fillIcon(mark, icon);
@@ -368,14 +558,14 @@ strip('visit', (shell, i) => {
 const removeBookmark = (mark) => change({ bookmarks: bookmarks().filter((b) => b !== mark) });
 strip('mark-menu', (shell, i) => {
   const mark = bookmarks()[i];
-  if (mark) Menu.buildFromTemplate([{ label: 'Remove Bookmark', click: () => removeBookmark(mark) }]).popup({ window: shell.win });
+  if (mark) Menu.buildFromTemplate([{ label: 'Copy Link', click: () => clipboard.writeText(mark.url) }, { label: 'Remove Bookmark', click: () => removeBookmark(mark) }]).popup({ window: shell.win });
 });
 
 // ---------- settings window ----------
 
 let settings = null;
 function drawSettings() {
-  settings?.webContents.send('draw', { home: home(), start: state.start === 'home' ? 'home' : 'last', theme: themeOf(state.theme)?.id || 'site', themes: THEMES, marks: drawnMarks(), extensions: extensions.list() });
+  settings?.webContents.send('draw', { home: home(), start: state.start === 'home' ? 'home' : 'last', theme: themeOf(state.theme)?.id || 'site', themes: THEMES, ...toolbarChoices(), maxPinned: MAX_PINNED, marks: drawnMarks(), extensions: extensions.list() });
 }
 function openSettings() {
   if (settings) return settings.show();
@@ -394,7 +584,9 @@ ipcMain.handle('apply-settings', (e, v) => {
   if (!fromSettings(e)) return null;
   const url = toSite(String(v.home));
   if (!url) return null;
-  change({ home: url, start: v.start === 'home' ? 'home' : 'last', theme: themeOf(v.theme)?.id || 'site' });
+  change({ home: url, start: v.start === 'home' ? 'home' : 'last', theme: themeOf(v.theme)?.id || 'site',
+    unpinned: ACTIONS.filter((id) => v.unpinned?.includes(id)), groupActions: !!v.groupActions, groupMarks: !!v.groupMarks, windowButtons: v.windowButtons !== false,
+    bookmarks: bookmarks().map((b) => Object.assign(b, { pinned: !!v.pinnedMarks?.includes(b.url) })) });
   for (const s of shells) s.paint();
   return url;
 });
@@ -412,16 +604,16 @@ const shellOf = (win) => [...shells].find((s) => s.win === win);
 function target() {
   const win = BrowserWindow.getFocusedWindow() || last?.win;
   if (win && win === settings) return { win, shell: null, wc: null };
-  return win && { win, shell: shellOf(win), wc: shellOf(win)?.page.webContents || win.webContents };
+  return win && { win, shell: shellOf(win), wc: front(shellOf(win))?.webContents || win.webContents };
 }
 const zoom = (t, by) => t.wc.setZoomLevel(by ? Math.max(-7, Math.min(9, t.wc.getZoomLevel() + by)) : 0);
 // "Cmd" stands for Ctrl on Windows.
 const COMMANDS = {
-  address: ['Open Address Box', 'Cmd+L', (t) => openBox(t.shell, 'address')],
+  address: ['Open Address Box', 'Cmd+L', (t) => { show(t.shell, false); openBox(t.shell, 'address'); }],
   find: ['Find on Page', 'Cmd+F', (t) => openBox(t.shell, 'find')],
   back: ['Back', 'Cmd+[', (t) => t.wc.navigationHistory.goBack()],
   forward: ['Forward', 'Cmd+]', (t) => t.wc.navigationHistory.goForward()],
-  home: ['Home', 'Shift+Cmd+H', (t) => { t.wc.loadURL(home()).catch(() => {}); }],
+  home: ['Home', 'Shift+Cmd+H', (t) => { show(t.shell, false); t.shell.page.webContents.loadURL(home()).catch(() => {}); }],
   settings: ['Settings…', 'Cmd+,', () => openSettings()],
   reload: ['Reload', 'Cmd+R', (t) => t.wc.reload()],
   zoomIn: ['Zoom In', 'Cmd+=', (t) => zoom(t, 0.5)],
@@ -438,7 +630,7 @@ const allowed = (id, t) => t.win !== settings || ['close', 'settings', 'toolbar'
 function wireKeys(wc, win) {
   wc.on('before-input-event', (e, i) => {
     if (i.type !== 'keyDown') return;
-    const page = !MAC && i.alt && !i.control && !i.shift && shellOf(win)?.page.webContents;
+    const page = !MAC && i.alt && !i.control && !i.shift && front(shellOf(win))?.webContents;
     if (page && i.key === 'ArrowLeft') { e.preventDefault(); return page.navigationHistory.goBack(); }
     if (page && i.key === 'ArrowRight') { e.preventDefault(); return page.navigationHistory.goForward(); }
     if (MAC ? !i.meta || i.control : !i.control || i.meta) return;
@@ -449,7 +641,7 @@ function wireKeys(wc, win) {
     const cmd = COMMANDS[id];
     e.preventDefault();
     const shell = shellOf(win);
-    cmd[2]({ win, shell, wc: shell?.page.webContents || win.webContents });
+    cmd[2]({ win, shell, wc: front(shell)?.webContents || win.webContents });
   });
 }
 function buildMenu() {
@@ -486,12 +678,12 @@ function wirePage(wc, win) {
       return { action: 'allow', overrideBrowserWindowOptions: { fullscreenable: false, alwaysOnTop: onTop(), autoHideMenuBar: true } };
     }
     if (/^https?:/.test(url)) {
-      if (disposition === 'background-tab') openWindow(url);
+      if (disposition === 'background-tab') openWindow(url, shellOf(win)?.private);
       else wc.loadURL(url).catch(() => {});
     }
     return { action: 'deny' };
   });
-  wc.on('will-navigate', (d) => { if (popupsBlocked() && popups.isHijack(wc, d)) d.preventDefault(); });
+  wc.on('will-navigate', (d) => { if (wc !== shellOf(win)?.messenger?.webContents && popupsBlocked() && popups.isHijack(wc, d)) d.preventDefault(); });
   wc.on('did-create-window', (child) => { float(child); wirePage(child.webContents, child); });
   wc.on('did-fail-load', (_e, code, why, url, isMain) => {
     if (isMain && code !== -3) wc.loadFile(file('error.html'), { query: { url, why } }).catch(() => {});
@@ -508,7 +700,7 @@ function wirePage(wc, win) {
     for (const word of p.dictionarySuggestions) m.push({ label: word, click: () => wc.replaceMisspelling(word) });
     if (m.length) m.push({ type: 'separator' });
     if (/^https?:/.test(p.linkURL)) m.push(
-      { label: 'Open Link in New Window', click: () => openWindow(p.linkURL) },
+      { label: 'Open Link in New Window', click: () => openWindow(p.linkURL, shellOf(win)?.private) },
       { label: 'Copy Link', click: () => clipboard.writeText(p.linkURL) }, { type: 'separator' });
     if (p.mediaType === 'image' && p.hasImageContents) m.push(
       { label: 'Copy Image', click: () => wc.copyImageAt(p.x, p.y) },
@@ -519,7 +711,7 @@ function wirePage(wc, win) {
       { label: 'Back', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() },
       { label: 'Forward', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() },
       { label: 'Reload', click: () => wc.reload() });
-    const added = extensions.menuItems(wc, p);
+    const added = shellOf(win)?.private ? [] : extensions.menuItems(wc, p);
     if (added.length) m.push({ type: 'separator' }, ...added);
     m.push({ type: 'separator' }, { label: 'Inspect', click: () => wc.inspectElement(p.x, p.y) });
     Menu.buildFromTemplate(m).popup({ window: win });
@@ -533,10 +725,9 @@ const ASK = {
   notifications: 'show notifications', 'clipboard-read': 'read your clipboard',
   openExternal: 'open another app',
 };
-const answers = new Map(); // until Perch quits
 const originOf = (url) => { try { return new URL(url).origin; } catch { return ''; } };
-function wirePermissions() {
-  const ses = session.defaultSession;
+function wirePermissions(ses) {
+  const answers = new Map(); // until Perch quits
   const keyOf = (permission, origin, d) => [origin, permission,
     permission === 'media' ? [...(d.mediaTypes || [])].sort().join() : d.externalURL || ''].join('|');
   ses.setPermissionCheckHandler((_wc, permission, origin) => HARMLESS.has(permission) ||
@@ -573,21 +764,23 @@ process.on('uncaughtException', (e) => {
   if (last && !last.win.isDestroyed()) dialog.showMessageBox(last.win, { message: 'Something went wrong in Perch', detail: e.message });
 });
 
-const reveal = () => { if (app.isReady()) last ? last.win.show() : openWindow(); };
+const bring = (win) => { if (win.isMinimized()) win.restore(); win.show(); };
+const reveal = () => { if (app.isReady()) last ? bring(last.win) : openWindow(); };
 app.on('second-instance', reveal);
 app.on('activate', reveal);
 app.on('window-all-closed', () => { if (!MAC) app.quit(); }); // a Mac app stays in the Dock
-app.on('before-quit', () => { if (last) remember(last); writeState(); });
+app.on('before-quit', () => { if (last) remember(last); writeState(); history.flush(); });
 app.whenReady().then(async () => {
   readState();
   buildMenu();
-  wirePermissions();
+  wirePermissions(session.defaultSession);
   if (!globalShortcut.register(TOGGLE, toggle)) console.error(`${TOGGLE} is taken by another app`);
   let popupUsed = 0; // when an extension's pop-up was last open
   const extensionPage = (url) => {
-    if (!popupsBlocked() || !last) return openWindow(url || home());
-    if (url && Date.now() - popupUsed < 1500) last.page.webContents.loadURL(url).catch(() => {});
-    return last;
+    const shell = last && !last.private ? last : [...shells].find((s) => !s.private);
+    if (!popupsBlocked() || !shell) return openWindow(url || home());
+    if (url && Date.now() - popupUsed < 1500) shell.page.webContents.loadURL(url).catch(() => {});
+    return shell;
   };
   const shellWith = (wc) => [...shells].find((s) => s.page.webContents === wc);
   await Promise.all([adblock.start(state.blockAds !== false), extensions.start({
@@ -598,7 +791,7 @@ app.whenReady().then(async () => {
     selectTab: (wc) => shellWith(wc)?.win.show(),
     removeTab: (wc) => shellWith(wc)?.win.close(),
     createWindow: async (d) => extensionPage([d.url].flat()[0]).win,
-    removeWindow: (win) => { if (shellOf(win)) win.close(); },
+    removeWindow: (win) => { if (!win.isDestroyed() && shellOf(win)) win.close(); },
   }, async (name, detail, icon) => {
     const options = { message: `Add "${name}" to Perch?`, detail, icon, buttons: ['Add', 'Cancel'], defaultId: 0, cancelId: 1 };
     return (await (last ? dialog.showMessageBox(last.win, options) : dialog.showMessageBox(options))).response === 0;

@@ -1,7 +1,41 @@
 const q = document.getElementById('q');
 let mode = 'address';
+const menu = document.getElementById('menu');
+function row(item) {
+  const b = document.createElement('button');
+  b.setAttribute('role', item.pressed == null ? 'menuitem' : 'menuitemcheckbox');
+  if (item.pressed != null) b.setAttribute('aria-checked', item.pressed);
+  const text = document.createElement('span');
+  text.textContent = b.title = item.label;
+  if (item.image) b.append(Object.assign(new Image(), { src: item.image, alt: '' }));
+  else b.insertAdjacentHTML('afterbegin', `<svg><use href="#${item.icon}"/></svg>`); // icon names come from strip.js only
+  b.append(text);
+  if (item.sub) b.append(Object.assign(document.createElement('span'), { className: 'sub', textContent: item.sub }));
+  b.classList.toggle('foot', !!item.foot);
+  b.disabled = !!item.disabled;
+  // Switches stay open, to show that they changed.
+  b.onclick = () => perch.pick(item.id, false, item.pressed != null);
+  b.oncontextmenu = (e) => { e.preventDefault(); perch.pick(item.id, true, false); };
+  return b;
+}
+menu.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') return perch.close();
+  const by = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+  if (!by) return;
+  e.preventDefault();
+  const rows = [...menu.children].filter((b) => !b.disabled);
+  rows[(rows.indexOf(document.activeElement) + by + rows.length) % rows.length].focus();
+});
 perch.onOpen((d) => {
   mode = d.mode;
+  menu.hidden = mode !== 'menu';
+  q.hidden = !menu.hidden;
+  if (mode === 'menu') {
+    const at = d.refresh ? [...menu.children].indexOf(document.activeElement) : 0;
+    menu.replaceChildren(...d.items.map(row));
+    menu.children[Math.max(0, at)]?.focus({ focusVisible: d.refresh });
+    return;
+  }
   q.value = d.value;
   q.placeholder = mode === 'find' ? 'Find on this page' : 'Search Google or type a URL';
   q.setAttribute('aria-label', q.placeholder);

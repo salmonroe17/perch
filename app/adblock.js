@@ -12,12 +12,28 @@ let blocker = null;
 let wanted = true;
 let loading = null;
 
+// Private sessions. The library can only fully serve one session, so these are
+// given the same request rules, and its page script, by hand.
+const extra = new Map(); // session -> its page script's id
+function applyTo(ses) {
+  const on = wanted && !!blocker;
+  const ours = session.defaultSession.getPreloadScripts().find((p) => p.filePath.includes('adblocker-electron-preload'));
+  if (extra.get(ses)) ses.unregisterPreloadScript(extra.get(ses));
+  extra.set(ses, on && ours ? ses.registerPreloadScript({ type: 'frame', filePath: ours.filePath }) : null);
+  ses.webRequest.onHeadersReceived(on ? { urls: ['<all_urls>'] } : null, ...(on ? [(d, done) => blocker.onHeadersReceived(d, done)] : []));
+  ses.webRequest.onBeforeRequest(on ? { urls: ['<all_urls>'] } : null, ...(on ? [(d, done) => blocker.onBeforeRequest(d, done)] : []));
+}
+function join(ses) {
+  ses.registerPreloadScript({ type: 'frame', filePath: path.join(__dirname, 'adblock-preload.js') });
+  applyTo(ses);
+}
 function apply() {
   if (!blocker) return;
   const ses = session.defaultSession;
   const on = blocker.isBlockingEnabled(ses);
   if (wanted && !on) blocker.enableBlockingInSession(ses);
   if (!wanted && on) blocker.disableBlockingInSession(ses);
+  for (const other of extra.keys()) applyTo(other);
 }
 // The library sends page scripts too late, so it only gets to do the hiding;
 // adblock-preload.js asks for the scripts itself.
@@ -73,4 +89,4 @@ function setEnabled(on) { wanted = on; apply(); }
 function isAd(url, from) {
   try { return !!blocker?.match(Request.fromRawDetails({ url, sourceUrl: from, type: 'sub_frame' })).match; } catch { return false; }
 }
-module.exports = { start, setEnabled, isAd };
+module.exports = { start, setEnabled, isAd, join, leave: (ses) => extra.delete(ses) };

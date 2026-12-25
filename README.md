@@ -6,8 +6,10 @@ including full-screen apps. Made for watching basketball while you do something 
 - Blocks ads, pop-ups and forced redirects
 - Hides a site's chat and gives the space to the video
 - Mutes every other app on your computer
+- Switches between the browser and Facebook Messenger with one click
+- History, and an incognito mode that forgets everything when you leave it
 - Runs Chrome extensions, though not every one works fully
-- Three bookmarks, a home page and themes, on a toolbar that folds away
+- A toolbar that folds away, with themes and your choice of buttons and bookmarks
 
 ## Install on a Mac
 
@@ -74,6 +76,10 @@ Perch needs that to silence them, and never records anything.
   anywhere.
 - If a link or login stops working, turn off the pop-up blocker in the toolbar
   for a moment.
+- The pin button turns floating off, so Perch acts like a normal window.
+- In Settings you choose which buttons and bookmarks stay on the toolbar. The
+  rest go in its dropdowns.
+- Messenger is Facebook's messages page, so you sign in with your Facebook account.
 - Copy-protected streams, such as Netflix, don't play.
 - Perch is separate from Google Chrome, so you sign in to sites again.
 
