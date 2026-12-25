@@ -18,6 +18,10 @@ including full-screen apps. Made for watching basketball while you do something 
 - A toolbar that folds away, with themes and your choice of buttons and bookmarks
 
 <p>
+  <img src="docs/images/messenger.png" width="48%" alt="Messenger in Perch, at Facebook's sign-in page">
+  <img src="docs/images/youtube.png" width="48%" alt="YouTube in Perch, showing the NBA channel">
+</p>
+<p>
   <img src="docs/images/settings-toolbar.png" width="48%" alt="Settings: choosing what the toolbar shows">
   <img src="docs/images/settings-theme.png" width="48%" alt="Settings: choosing a theme">
 </p>
