@@ -3,6 +3,9 @@
 A small browser window for Mac and Windows that stays on top of everything,
 including full-screen apps. Made for watching basketball while you do something else.
 
+[![Download for Mac](https://img.shields.io/github/v/release/salmonroe17/perch?style=for-the-badge&label=Download%20for%20Mac&color=6a2be0)](https://github.com/salmonroe17/perch/releases/latest/download/Perch-Mac.zip)
+[![Download for Windows](https://img.shields.io/github/v/release/salmonroe17/perch?style=for-the-badge&label=Download%20for%20Windows&color=6a2be0)](https://github.com/salmonroe17/perch/releases/latest/download/Perch-Windows.zip)
+
 ![Perch showing a web page, with live NBA scores in the sidebar](docs/images/window.png)
 
 - Blocks ads, pop-ups and forced redirects
@@ -15,14 +18,11 @@ including full-screen apps. Made for watching basketball while you do something 
 - A toolbar that folds away, with themes and your choice of buttons and bookmarks
 
 <p>
-  <img src="docs/images/settings-toolbar.png" width="300" alt="Settings: choosing what the toolbar shows">
-  <img src="docs/images/settings-theme.png" width="300" alt="Settings: choosing a theme">
+  <img src="docs/images/settings-toolbar.png" width="48%" alt="Settings: choosing what the toolbar shows">
+  <img src="docs/images/settings-theme.png" width="48%" alt="Settings: choosing a theme">
 </p>
 
-## Download
-
-[![Download for Mac](https://img.shields.io/github/v/release/salmonroe17/perch?style=for-the-badge&label=Download%20for%20Mac&color=6a2be0)](https://github.com/salmonroe17/perch/releases/latest/download/Perch-Mac.zip)
-[![Download for Windows](https://img.shields.io/github/v/release/salmonroe17/perch?style=for-the-badge&label=Download%20for%20Windows&color=6a2be0)](https://github.com/salmonroe17/perch/releases/latest/download/Perch-Windows.zip)
+## Installing
 
 **Mac** (Apple chip, macOS 14.2 or later): open the zip and move Perch to your
 Applications folder. The first time, macOS says it can't check the app. Open
