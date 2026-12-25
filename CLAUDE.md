@@ -8,6 +8,8 @@ basketball. Built on Electron, so it shares nothing with Google Chrome.
 
 - `app/` is what ships. `main.js` does nearly everything; the rest are named for
   what they do. `strip.*` is the toolbar, `box.*` + `preload.js` the find box.
+- `app/defaults.json` home page, bookmarks and extensions a new copy starts
+  with. Read only on the very first launch.
 - `dev/` tests, the test extension and the icon script, not shipped.
   `mute-others.swift` is the helper behind `app/mute.js`.
 - `~/Library/Caches/perch-build` dependencies and build output. Safe to delete.
@@ -20,6 +22,8 @@ basketball. Built on Electron, so it shares nothing with Google Chrome.
 screenshots (`--web` adds Wikipedia), `./build.sh` to build and install. Tests use
 a throwaway profile and show windows; leave the mouse alone. They need
 `playwright-core` in the npx cache, or `PLAYWRIGHT_CORE`.
+
+`node ~/Library/Caches/perch-build/dev/first-run.mjs` checks a brand-new copy.
 
 After each change: run the tests and look at the screenshots, quit Perch, then
 `./build.sh`. If window level or type changed, check over a full-screen app

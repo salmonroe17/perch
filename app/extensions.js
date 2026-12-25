@@ -3,7 +3,7 @@
 const { nativeImage, session } = require('electron');
 const path = require('node:path');
 const { ElectronChromeExtensions } = require('electron-chrome-extensions');
-const { installChromeWebStore, uninstallExtension } = require('electron-chrome-web-store');
+const { installChromeWebStore, installExtension, uninstallExtension } = require('electron-chrome-web-store');
 
 const STORE = 'https://chromewebstore.google.com/category/extensions';
 let api = null;
@@ -49,6 +49,7 @@ function list() {
 
 module.exports = {
   STORE, start, list,
+  add: (id) => installExtension(id, { session: session.defaultSession }),
   remove: (id) => uninstallExtension(id, { session: session.defaultSession }),
   addTab: (wc, win) => api?.addTab(wc, win),
   selectTab: (wc) => api?.selectTab(wc),

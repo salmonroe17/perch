@@ -37,6 +37,13 @@ const statePath = () => path.join(app.getPath('userData'), 'window.json');
 let state = {};
 let saveTimer;
 function readState() {
+  // The very first launch starts from defaults.json; after that it is never
+  // read again, so nothing a person changes or removes comes back.
+  if (!fs.existsSync(statePath())) {
+    const { extensions: toAdd, ...rest } = require('./defaults.json');
+    state = { ...rest, toAdd };
+    return writeState();
+  }
   try { state = JSON.parse(fs.readFileSync(statePath(), 'utf8')) || {}; } catch { state = {}; }
 }
 function writeState() {
@@ -53,7 +60,7 @@ function remember(shell) {
 }
 function savedBounds() {
   const b = state.bounds;
-  if (!b) return { width: 480, height: 640 };
+  if (!b) return { width: 600, height: 640 };
   const a = screen.getDisplayMatching(b).workArea;
   const width = Math.min(b.width, a.width), height = Math.min(b.height, a.height);
   return {
@@ -584,4 +591,9 @@ app.whenReady().then(async () => {
     popup.browserWindow.once('closed', () => { popupUsed = Date.now(); });
   });
   if (!last) openWindow();
+  // Extensions a new copy comes with. One that fails (no internet, say) stays on
+  // the list and is tried again at the next launch.
+  for (const id of state.toAdd || []) {
+    extensions.add(id).then(() => change({ toAdd: state.toAdd.filter((x) => x !== id) }), (e) => console.error('Extension:', id, e));
+  }
 });

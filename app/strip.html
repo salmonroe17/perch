@@ -24,7 +24,7 @@
   #bar button { width: 28px; height: 28px; flex: none; }
   button:disabled { opacity: .35; }
   button:disabled:hover { background: none; }
-  #url { flex: 1; min-width: 80px; height: 28px; box-sizing: border-box; padding: 0 10px; font: inherit; color: inherit;
+  #url { flex: 1; min-width: 60px; height: 28px; box-sizing: border-box; padding: 0 10px; font: inherit; color: inherit;
     background: color-mix(in srgb, currentColor 10%, transparent); border: 0; border-radius: 8px; outline-offset: -2px;
     text-overflow: ellipsis; -webkit-app-region: no-drag; }
   #url:focus { outline: 2px solid color-mix(in srgb, currentColor 55%, transparent); }
@@ -37,7 +37,7 @@
   #bar [aria-pressed=true]:hover { background: color-mix(in srgb, currentColor 34%, transparent); }
   #bar button:active:not(:disabled), #extensions::part(action):active { background-color: color-mix(in srgb, currentColor 40%, transparent); transform: scale(.92); }
   #extensions::part(action):hover { background-color: color-mix(in srgb, currentColor 14%, transparent); }
-  #extensions { display: flex; gap: 4px; flex: 0 1 auto; min-width: 0; max-width: 40%; overflow-x: auto; scrollbar-width: none; -webkit-app-region: no-drag; }
+  #extensions { display: flex; gap: 4px; flex: 0 1 auto; min-width: 28px; max-width: 40%; overflow-x: auto; scrollbar-width: none; -webkit-app-region: no-drag; }
   #extensions.none { display: none; }
   #extensions::part(action) { width: 28px; height: 28px; flex: none; border-radius: 6px; background-size: 18px; }
   #line { width: 1px; height: 18px; margin: 0 4px; background: currentColor; opacity: .3; flex: none; }
