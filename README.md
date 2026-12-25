@@ -3,8 +3,8 @@
 A small browser window for Mac and Windows that stays on top of everything,
 including full-screen apps. Made for watching basketball while you do something else.
 
-[![Download for Mac](https://img.shields.io/github/v/release/salmonroe17/perch?style=for-the-badge&label=Download%20for%20Mac&color=6a2be0)](https://github.com/salmonroe17/perch/releases/latest/download/Perch-Mac.zip)
-[![Download for Windows](https://img.shields.io/github/v/release/salmonroe17/perch?style=for-the-badge&label=Download%20for%20Windows&color=6a2be0)](https://github.com/salmonroe17/perch/releases/latest/download/Perch-Windows.zip)
+[![Download for Mac](https://img.shields.io/github/v/release/salmonroe17/perch?style=for-the-badge&label=Download%20for%20Mac&color=6a2be0&cacheSeconds=300)](https://github.com/salmonroe17/perch/releases/latest/download/Perch-Mac.zip)
+[![Download for Windows](https://img.shields.io/github/v/release/salmonroe17/perch?style=for-the-badge&label=Download%20for%20Windows&color=6a2be0&cacheSeconds=300)](https://github.com/salmonroe17/perch/releases/latest/download/Perch-Windows.zip)
 
 ![Perch showing a web page, with live NBA scores in the sidebar](docs/images/window.png)
 
