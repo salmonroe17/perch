@@ -1,0 +1,399 @@
+// Runs the app from source with a throwaway profile. See CLAUDE.md for how to run it.
+import { createRequire } from 'node:module';
+import { execFileSync } from 'node:child_process';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+const require = createRequire(import.meta.url);
+const npx = path.join(os.homedir(), '.npm/_npx');
+const pw = process.env.PLAYWRIGHT_CORE || fs.readdirSync(npx)
+  .map((d) => path.join(npx, d, 'node_modules/playwright-core')).find((d) => fs.existsSync(d));
+const { _electron } = require(pw);
+const { toUrl, toSite } = require('../app/address.js');
+const root = path.resolve(import.meta.dirname, '..');
+const data = fs.mkdtempSync(path.join(os.tmpdir(), 'perch-test-'));
+const shots = process.argv[2] || data;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (fn, what) => {
+  for (let i = 0; i < 60; i++) { if (await fn().catch(() => false)) return; await wait(100); }
+  throw new Error('timed out: ' + what);
+};
+const ok = (s) => console.log('ok  ' + s);
+
+for (const [typed, want] of [['example.com', 'https://example.com'], ['localhost:3000/a', 'http://localhost:3000/a'],
+  ['http://a.b/c', 'http://a.b/c'], ['cat videos', 'https://www.google.com/search?q=cat%20videos'],
+  ['javascript:alert(1)', 'https://www.google.com/search?q=javascript%3Aalert(1)'], ['', null]]) {
+  assert.equal(toUrl(typed), want);
+}
+assert.equal(toSite('nba.com'), 'https://nba.com');
+assert.equal(toSite('my team'), null);
+assert.equal(toSite(''), null);
+ok('typed text becomes a URL or a search');
+
+let icons = false;
+const server = http.createServer((q, r) => {
+  r.setHeader('content-type', 'text/html');
+  // A stream page: the video and its chat are both inside an embedded frame.
+  if (q.url === '/stream') return r.end('<body class="has-chat"><div class="chat-layout"><iframe id=f src="/embed" allowfullscreen width=400 height=250></iframe></div><div id="live-chat">side chat</div><p id=words>score</p>');
+  // Common stream layouts: video and chat side by side, with fixed sizes.
+  const side = { '/flex': 'display:flex', '/grid': 'display:grid;grid-template-columns:300px 150px' }[q.url];
+  if (side) return r.end(`<body style="margin:0"><div id=row style="${side}"><div style="width:300px"><iframe id=f src="/embed" allowfullscreen style="width:300px;height:169px;border:0"></iframe></div><div style="width:150px"><iframe src="/chat-room" width=150 height=169></iframe></div></div>`);
+  if (q.url === '/favicon.ico') {
+    if (!icons) return r.writeHead(404).end();
+    r.setHeader('content-type', 'image/svg+xml');
+    return r.end('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="8" fill="orange"/></svg>');
+  }
+  if (q.url === '/embed') return r.end('<div class="player-chat-wrap"><video id=v width=200 height=100></video><div class="chatBox">spam</div></div>');
+  r.end(`<title>${q.url}</title><meta name="theme-color" content="#224466"><body style="margin:0;background:#eee">
+    <h1>Page ${q.url}</h1><p>needle needle</p><a id=blank target=_blank href="/blank">blank</a>
+    <button id=pop onclick="window.w=window.open('/pop','x','width=300,height=300')">pop</button>
+    <button id=full onclick="document.body.requestFullscreen()">full</button><input id=field>`);
+}).listen(0, '127.0.0.1');
+await new Promise((r) => server.on('listening', r));
+const base = `http://127.0.0.1:${server.address().port}`;
+fs.writeFileSync(path.join(data, 'window.json'), JSON.stringify({ url: base + '/start', bounds: { x: 200, y: 200, width: 500, height: 420 } }));
+
+const launch = () => _electron.launch({ executablePath: require(path.join(root, 'node_modules/electron')), args: [root, '--host-resolver-rules=MAP site.example 127.0.0.1'], env: { ...process.env, PERCH_DATA: data } });
+let app = await launch();
+// Runs fn with { wc: page contents, box, win } in the app's main process.
+const main = (fn, arg) => app.evaluate(({ BrowserWindow, webContents, app, globalShortcut }, [src, arg]) => {
+  const win = BrowserWindow.getAllWindows().filter((w) => w.contentView.children.length > 0).at(-1);
+  const [page, box] = win.contentView.children.filter((v) => v.webContents && v.webContents !== win.webContents);
+  return (0, eval)('(' + src + ')')({ BrowserWindow, webContents, app, globalShortcut, win, page, box, wc: page.webContents }, arg);
+}, [fn.toString(), arg]);
+const url = () => main(({ wc }) => wc.getURL());
+const press = (where, keyCode, modifiers = []) => main(({ wc, box }, a) => {
+  const t = a.where === 'box' ? box.webContents : wc;
+  t.sendInputEvent({ type: 'keyDown', keyCode: a.keyCode, modifiers: a.modifiers });
+  t.sendInputEvent({ type: 'keyUp', keyCode: a.keyCode, modifiers: a.modifiers });
+}, { where, keyCode, modifiers });
+const js = (code) => main(({ wc }, c) => wc.executeJavaScript(c, true), code);
+const shot = (name) => main(async ({ win }) => win.getMediaSourceId()).then((id) =>
+  execFileSync('screencapture', ['-x', '-o', '-l' + id.split(':')[1], path.join(shots, name)])).catch((e) => console.log('no screenshot: ' + e.message.split('\n')[0]));
+
+try {
+  await until(async () => (await url()) === base + '/start' && !(await main(({ wc }) => wc.isLoading())), 'first page');
+  ok('opens the saved page');
+  assert.deepEqual(await main(({ win }) => win.getBounds()), { x: 200, y: 200, width: 500, height: 420 });
+  ok('opens at the saved size and place');
+  assert.ok(await main(({ win }) => win.isAlwaysOnTop() && win.isVisibleOnAllWorkspaces()));
+  const agent = await js('navigator.userAgent');
+  assert.ok(/Chrome\//.test(agent) && !/Electron|perch/i.test(agent));
+  ok('looks like Chrome to sites');
+  assert.equal(await js('typeof perch + typeof require'), 'undefinedundefined');
+  ok('pages cannot reach the app');
+
+  execFileSync('open', ['-a', 'Finder']);
+  await wait(800);
+  const pid = String(await main(({ app }) => process.pid));
+  const stack = execFileSync('swift', [path.join(root, 'dev/windows.swift'), pid]).toString();
+  console.log(stack.trim());
+  const m = /index=(\d+) firstNormalWindow=(-?\d+) layer=(\d+)/.exec(stack);
+  assert.ok(m && +m[3] > 0 && (+m[2] < 0 || +m[1] < +m[2]));
+  ok('is above every normal window while Finder is active');
+  await shot('page.png');
+
+  const bar = (code) => main(({ win }, c) => win.webContents.executeJavaScript(c), code);
+  const pageTop = () => main(({ page }) => page.getBounds().y);
+  const barKey = (keyCode) => main(({ win }, k) => { for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: k }); }, keyCode);
+  const field = () => bar("document.getElementById('url').value");
+  assert.equal(await field(), base + '/start');
+  assert.deepEqual(await bar("[back.disabled, forward.disabled]"), [true, true]);
+  await press('page', 'l', ['meta']);
+  await until(() => bar("document.activeElement.id === 'url'"), 'address field focus');
+  assert.equal(await main(({ box }) => !!box?.getVisible()), false);
+  await bar(`document.getElementById('url').value = ${JSON.stringify(base.replace('http://127.0.0.1', 'localhost') + '/field')}`);
+  await barKey('Enter');
+  await until(async () => (await url()).endsWith('/field') && (await field()).endsWith('/field'), 'toolbar address');
+  await until(() => bar("!back.disabled"), 'back enabled');
+  await bar("document.getElementById('back').click()");
+  await until(async () => (await url()) === base + '/start' && await bar("back.disabled && !forward.disabled"), 'back button');
+  await bar("document.getElementById('forward').click()");
+  await until(async () => (await url()).endsWith('/field'), 'forward button');
+  await bar("document.getElementById('back').click()");
+  await until(async () => (await url()) === base + '/start', 'back again');
+  ok('toolbar address field, back and forward work');
+  await bar("document.getElementById('fold').click()");
+  await until(async () => (await pageTop()) === 16, 'folding');
+
+  await press('page', 'l', ['meta']);
+  await until(() => main(({ box }) => !!box?.getVisible()), 'address box');
+  await until(() => main(({ box }, b) => box.webContents.executeJavaScript('q.value').then((v) => v === b), base + '/start'), 'address');
+  await wait(300);
+  await shot('address.png');
+  await main(({ box }, t) => box.webContents.executeJavaScript(`q.value=${JSON.stringify(t)}`), base.replace('http://', '').replace('127.0.0.1', 'localhost') + '/typed');
+  await press('box', 'Enter');
+  await until(async () => (await url()).endsWith('/typed'), 'typed address');
+  assert.equal(await main(({ box }) => !!box?.getVisible()), false);
+  ok('Cmd+L, type, Enter works with the toolbar folded');
+  await bar("document.getElementById('fold').click()");
+  await until(async () => (await pageTop()) === 52, 'unfolding');
+
+  await press('page', '[', ['meta']);
+  await until(async () => (await url()) === base + '/start', 'back');
+  ok('Cmd+[ goes back');
+  await press('page', '=', ['meta']);
+  await until(() => main(({ wc }) => wc.getZoomLevel() === 0.5), 'zoom');
+  await press('page', '0', ['meta']);
+  ok('zoom works');
+
+  await main(({ wc }) => { globalThis.found = 0; wc.on('found-in-page', (_e, r) => { globalThis.found = r.matches; }); });
+  await press('page', 'f', ['meta']);
+  await until(() => main(({ box }) => box.webContents.executeJavaScript("mode==='find'")), 'find box');
+  await main(({ box }) => box.webContents.executeJavaScript("q.value='needle';q.dispatchEvent(new Event('input'))"));
+  await until(() => main(() => globalThis.found === 2), 'find matches');
+  await press('box', 'Escape');
+  await until(() => main(({ box }) => !box?.getVisible()), 'box closed');
+  ok('Cmd+F finds, Esc closes');
+
+  await js("document.getElementById('full').click()");
+  await until(() => main(({ page }) => page.getBounds().y === 0), 'full screen');
+  await wait(500);
+  assert.equal((await main(({ win }) => win.getBounds())).width, 500);
+  await js('document.exitFullscreen()');
+  await until(() => main(({ page }) => page.getBounds().y === 52), 'leaving full screen');
+  ok('full-screen content stays inside the window');
+
+  const windows = () => main(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
+  const other = base.replace('127.0.0.1', 'site.example');
+  const here = await url();
+  const tries = {
+    'pop-up': "document.getElementById('pop').click()",
+    'script opening an ad': `window.open('${other}/ad'); 0`,
+    'invisible link over the page': `document.body.insertAdjacentHTML('beforeend', '<a id=trap target=_blank href="${other}/ad" style="position:fixed;inset:0"></a>'); trap.focus(); trap.click(); trap.remove()`,
+    'pop-up and redirect in one click': `window.open('${other}/ad'); location.href = '${other}/ad'; 0`,
+    'frame redirecting the page': `document.body.insertAdjacentHTML('beforeend', '<iframe id=bad srcdoc="<script>top.location.href=\\'${other}/ad\\'</scr' + 'ipt>"></iframe>'); 0`,
+  };
+  for (const [what, code] of Object.entries(tries)) {
+    await js(code);
+    await wait(350);
+    assert.equal(await windows(), 1, what);
+    assert.ok(!(await url()).includes('/ad'), what + ' took over the page');
+  }
+  await wait(2100);
+  await js(`document.body.insertAdjacentHTML('beforeend', '<a id=real target=_blank href="${other}/real">Highlights</a>'); real.focus(); real.click()`);
+  await until(async () => (await url()) === other + '/real', 'a real link opens in the same window');
+  assert.equal(await windows(), 1);
+  await main(({ wc }, u) => wc.loadURL(u), here);
+  ok('nothing opens a new window; real links stay in this one');
+  await bar("document.getElementById('popups').click()");
+  await until(() => bar("document.getElementById('popups').getAttribute('aria-pressed') === 'false'"), 'pop-ups allowed');
+  await js("document.getElementById('pop').click()");
+  await until(() => main(({ BrowserWindow }) => BrowserWindow.getAllWindows().length === 2), 'pop-up');
+  assert.ok(await main(({ BrowserWindow }) => BrowserWindow.getAllWindows().every((w) => w.isAlwaysOnTop())));
+  assert.equal(await js('!!window.w && !window.w.closed'), true);
+  await js('window.w.close()');
+  await bar("document.getElementById('popups').click()");
+  ok('sign-in style pop-ups open, float and stay linked');
+
+  await js("document.getElementById('blank').click()");
+  await until(async () => (await url()).endsWith('/blank'), 'new-tab link');
+  ok('new-tab links open in the same window');
+
+  assert.ok(await main(({ globalShortcut }) => globalShortcut.isRegistered('Alt+Shift+Space')));
+  ok('show/hide shortcut is registered');
+
+  const marks = () => bar("[...document.querySelectorAll('#marks button')].map((b) => b.dataset.tip)");
+  const goTo = async (p) => { await main(({ wc }, u) => wc.loadURL(u), base + p); await wait(200); };
+  assert.equal(await pageTop(), 52);
+  const kinds = () => bar("[...document.querySelectorAll('#marks button')].map((b) => b.firstChild.tagName.toLowerCase() + b.textContent).join()");
+  for (const p of ['/one', '/two-with-a-much-longer-title-than-fits', '/three']) {
+    icons = p === '/three'; // the first two have no icon of their own
+    await goTo(p);
+    const n = (await marks()).length;
+    await bar("document.getElementById('add').click()");
+    await until(async () => (await marks()).length === n + 1, 'bookmark added');
+    await bar("document.getElementById('add').click()"); // the same page twice does nothing
+  }
+  await wait(300);
+  assert.deepEqual(await marks(), ['/one', '/two-with-a-much-longer-title-than-fits', '/three']);
+  assert.equal(await bar("getComputedStyle(document.getElementById('add')).display"), 'none');
+  await until(async () => (await kinds()) === 'svg,svg,img', 'icon-only bookmarks');
+  ok('three icon-only bookmarks fit, then the add button goes away');
+  await shot('toolbar.png');
+  await main(({ win }) => win.setSize(480, 420));
+  await wait(300);
+  assert.ok(await bar("document.documentElement.scrollWidth <= innerWidth && document.getElementById('marks').getBoundingClientRect().right <= innerWidth"));
+  await shot('toolbar-narrow.png');
+  await main(({ win }) => win.setSize(500, 420));
+  await bar("document.querySelector('#marks button').click()");
+  await until(async () => (await url()).endsWith('/one'), 'bookmark visit');
+  ok('a bookmark opens its page');
+  await app.evaluate(({ Menu }) => {
+    const build = Menu.buildFromTemplate;
+    Menu.buildFromTemplate = (t) => { Menu.buildFromTemplate = build; t[0].click(); return { popup() {} }; };
+  });
+  await bar("document.querySelectorAll('#marks button')[1].dispatchEvent(new MouseEvent('contextmenu'))");
+  await until(async () => (await marks()).join() === '/one,/three', 'bookmark removed');
+  ok('right-click removes a bookmark');
+  await bar("document.getElementById('fold').click()");
+  await until(async () => (await pageTop()) === 16, 'toolbar folded');
+  await wait(200);
+  await shot('toolbar-folded.png');
+  await press('page', 'b', ['meta', 'shift']);
+  await until(async () => (await pageTop()) === 52, 'toolbar open');
+  const heights = await main(async ({ win, page }) => {
+    const seen = [];
+    win.webContents.executeJavaScript("document.getElementById('fold').click()");
+    for (let i = 0; i < 30; i++) { await new Promise((r) => setTimeout(r, 12)); seen.push(page.getBounds().height); }
+    win.webContents.executeJavaScript("document.getElementById('fold').click()");
+    return new Set(seen).size;
+  });
+  assert.ok(heights <= 2, 'the page is resized once, not on every frame');
+  await wait(400);
+  assert.equal(await main(({ win, page }) => page.getBounds().y + page.getBounds().height === win.getContentSize()[1]), true);
+  ok('toolbar slides from its button and Shift+Cmd+B');
+
+  // The filter lists skip local addresses, so use an ordinary-looking one.
+  await main(({ wc }, u) => wc.loadURL(u), base.replace('127.0.0.1', 'site.example') + '/ads');
+  const adsOn = async () => {
+    await main(({ wc }) => {
+      globalThis.blocked = false;
+      wc.session.webRequest.onErrorOccurred((d) => { if (d.url.includes('doubleclick') && d.error === 'net::ERR_BLOCKED_BY_CLIENT') globalThis.blocked = true; });
+    });
+    await js(`document.body.insertAdjacentHTML('beforeend', '<div class="top-ad" id=ad>ad</div><p id=text>text</p>'); new Image().src = 'https://ad.doubleclick.net/ddm/ad/x.gif'; 0`);
+    await wait(1200);
+    return { request: await main(() => globalThis.blocked), box: await js("getComputedStyle(document.getElementById('ad')).display === 'none'"), text: await js("getComputedStyle(document.getElementById('text')).display") };
+  };
+  const switchAds = async () => {
+    await bar("document.getElementById('ads').click()");
+    await wait(300);
+    await until(async () => !(await main(({ wc }) => wc.isLoading())), 'reload');
+  };
+  assert.deepEqual(await adsOn(), { request: true, box: true, text: 'block' });
+  ok('ad requests are blocked and ad boxes hidden');
+  await switchAds();
+  assert.deepEqual(await adsOn(), { request: false, box: false, text: 'block' });
+  await switchAds();
+  assert.equal((await adsOn()).request, true);
+  ok('Block Ads switches off and on');
+
+  const chatState = () => js(`(() => { const f = document.getElementById('f').contentDocument, seen = (d, s) => d.querySelector(s).getClientRects().length > 0;
+    return [seen(document, '#live-chat'), seen(f, '.chatBox'), seen(document, '#f'), seen(f, '#v'), seen(document, '#words')].join(); })()`);
+  await goTo('/stream');
+  assert.equal(await chatState(), 'true,true,true,true,true');
+  await bar("document.getElementById('chat').click()");
+  await until(async () => (await chatState()) === 'false,false,true,true,true', 'chat hidden, video kept');
+  await goTo('/stream');
+  await until(async () => (await chatState()) === 'false,false,true,true,true', 'chat still hidden after reload');
+  await bar("document.getElementById('chat').click()");
+  await until(async () => (await chatState()) === 'true,true,true,true,true', 'chat back');
+  ok('chat hides, also inside frames, and the video stays');
+
+  await bar("document.getElementById('chat').click()");
+  for (const p of ['/flex', '/grid']) {
+    await goTo(p);
+    const size = () => js("(() => { const f = document.getElementById('f'); return [f.offsetWidth, Math.round(f.offsetWidth / f.offsetHeight * 10) / 10, document.getElementById('row').clientWidth].join(); })()");
+    await until(async () => { const [w, ratio, row] = (await size()).split(','); return w === row && ratio === '1.8'; }, p + ' video fills the row').catch(async (e) => { throw new Error(e.message + ' ' + await size()); });
+  }
+  await bar("document.getElementById('chat').click()");
+  await until(async () => (await js("document.getElementById('f').offsetWidth")) === 300, 'video back to its own size');
+  ok('the video grows into the space the chat took, and shrinks back');
+
+  const prefs = (code) => app.evaluate(({ BrowserWindow }, c) => BrowserWindow.getAllWindows().find((w) => w.getTitle() === 'Perch Settings').webContents.executeJavaScript(c), code);
+  await bar("document.getElementById('settings').click()");
+  await until(() => prefs("document.querySelectorAll('#marks li').length === 2"), 'settings window');
+  await wait(400);
+  const settingsId = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.getTitle() === 'Perch Settings').getMediaSourceId().split(':')[1]);
+  execFileSync('screencapture', ['-x', '-o', '-l' + settingsId, path.join(shots, 'settings.png')]);
+  const applyHome = (t) => prefs(`(async () => { const h = document.getElementById('home'); h.value = ${JSON.stringify(t)}; h.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('apply').click(); await new Promise((r) => setTimeout(r, 200)); return document.getElementById('note').textContent + document.getElementById('done').textContent; })()`);
+  assert.equal(await prefs("document.getElementById('apply').disabled"), true);
+  assert.match(await applyHome('not a site'), /isn.t a web address/);
+  await prefs("document.querySelector('[value=home]').click(); document.querySelector('[value=tipoff]').click()");
+  assert.equal(await bar("document.body.style.background"), ''); // nothing changes until Apply
+  assert.match(await applyHome(base + '/home'), /Applied/);
+  assert.match(await bar("document.body.style.background"), /linear-gradient/);
+  assert.equal(await prefs("document.getElementById('apply').disabled"), true);
+  await wait(300);
+  await shot('theme.png');
+  execFileSync('screencapture', ['-x', '-o', '-l' + settingsId, path.join(shots, 'settings.png')]);
+  await prefs("document.querySelectorAll('#marks button')[1].click()");
+  await until(async () => (await marks()).join() === '/one', 'bookmark removed in settings');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.getTitle() === 'Perch Settings').close());
+  await press('page', 'h', ['meta', 'shift']);
+  await until(async () => (await url()).endsWith('/home'), 'home shortcut');
+  await goTo('/one');
+  await bar("document.getElementById('home').click()");
+  await until(async () => (await url()).endsWith('/home'), 'home button');
+  const tipWindow = () => app.evaluate(({ BaseWindow, BrowserWindow }) => {
+    const w = BaseWindow.getAllWindows().find((w) => !(w instanceof BrowserWindow) && w.isVisible());
+    return w && { id: w.getMediaSourceId().split(':')[1], ...w.getBounds() };
+  });
+  const tipShown = async () => !!(await tipWindow());
+  const hover = (id) => bar(`document.getElementById('${id}').dispatchEvent(new PointerEvent('pointerover', { bubbles: true, composed: true }))`);
+  await hover('popups');
+  await until(tipShown, 'tooltip');
+  await wait(150);
+  const tip = await tipWindow();
+  execFileSync('screencapture', ['-x', '-o', '-R' + [tip.x - 150, tip.y - 56, 420, 120].join(), path.join(shots, 'tooltip.png')]);
+  await bar("document.documentElement.dispatchEvent(new PointerEvent('pointerleave'))");
+  await until(async () => !(await tipShown()), 'tooltip gone');
+  ok('hovering a button shows a tooltip box over the page');
+  ok('settings: Apply, themes, home page, bad addresses, bookmark removal, home button and shortcut');
+
+  const extensionId = await app.evaluate(async ({ session }, p) => (await session.defaultSession.extensions.loadExtension(p)).id, path.join(root, 'dev/test-extension'));
+  await goTo('/ext');
+  await until(async () => (await js('document.documentElement.dataset.extension')) === 'hello!', 'content script and background');
+  await until(() => bar("!!document.getElementById('extensions').shadowRoot.querySelector('.action')"), 'toolbar button');
+  await wait(400);
+  await shot('extension.png');
+  await bar("document.getElementById('extensions').shadowRoot.querySelector('.action').click()");
+  const popup = (fn) => app.evaluate(({ BrowserWindow }, src) => { const w = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('/popup.html')); return w && (0, eval)('(' + src + ')')(w); }, fn.toString());
+  await until(() => popup((w) => w.isVisible() && w.webContents.executeJavaScript("document.getElementById('tab').textContent.endsWith('/ext')")), 'popup that knows the page');
+  assert.ok(await popup((w) => w.isAlwaysOnTop()));
+  const openTab = (u) => app.evaluate(async ({ BrowserWindow }, [id, u]) => {
+    const w = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('/popup.html')) || new BrowserWindow({ show: false });
+    if (!w.webContents.getURL()) await w.loadURL(`chrome-extension://${id}/popup.html`);
+    await w.webContents.executeJavaScript(`chrome.tabs.create({ url: ${JSON.stringify(u)} }).then(() => 1)`);
+    if (!w.isDestroyed()) w.close();
+  }, [extensionId, u]);
+  await openTab(base + '/from-popup');
+  await until(async () => (await url()).endsWith('/from-popup'), 'a page asked for in the pop-up opens in this window');
+  await wait(1700);
+  await openTab(base + '/welcome');
+  await wait(400);
+  assert.ok((await url()).endsWith('/from-popup'), 'a welcome page was not ignored');
+  assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 1);
+  await app.evaluate(({ session }, id) => session.defaultSession.extensions.removeExtension(id), extensionId);
+  await until(() => bar("getComputedStyle(document.getElementById('extensions')).display === 'none'"), 'button gone');
+  ok('extensions run, show a button and a pop-up, and can be removed');
+
+  const toggle = () => app.evaluate(({ Menu }) => Menu.getApplicationMenu().items[0].submenu.items.find((i) => i.label === 'Show or Hide').click());
+  await toggle();
+  assert.equal(await main(({ win }) => win.isVisible()), false);
+  await toggle();
+  assert.ok(await main(({ win }) => win.isVisible() && win.isAlwaysOnTop()));
+  ok('hides and comes back');
+  assert.notEqual(await js("navigator.permissions.query({name:'geolocation'}).then((p) => p.state)"), 'granted');
+  ok('pages are not given permissions silently');
+
+  await goTo('/blank');
+  await main(({ win }) => win.setBounds({ x: 260, y: 240, width: 620, height: 460 }));
+  await wait(300);
+  await app.close();
+  app = await launch();
+  await until(async () => (await url()).endsWith('/home'), 'home page at start');
+  assert.deepEqual(await main(({ win }) => win.getBounds()), { x: 260, y: 240, width: 620, height: 460 });
+  await until(async () => (await marks()).join() === '/one', 'bookmarks after restart');
+  ok('size, place, page and bookmarks survive a restart');
+
+  await main(({ wc }) => { wc.loadURL('http://127.0.0.1:1/').catch(() => {}); });
+  await until(async () => (await url()).includes('error.html'), 'error page');
+  await wait(300);
+  await shot('error.png');
+  ok('failed pages say so');
+  if (process.argv.includes('--web')) {
+    await main(({ wc }) => { wc.loadURL('https://en.wikipedia.org/wiki/Cat').catch(() => {}); });
+    await until(async () => (await url()).includes('wikipedia') && !(await main(({ wc }) => wc.isLoading())), 'Wikipedia');
+    await wait(500);
+    await shot('web.png');
+  }
+  await press('page', 'w', ['meta']);
+  await until(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length === 0), 'closing');
+  ok('Cmd+W closes the window');
+} finally {
+  await app.close().catch(() => {});
+  server.close();
+}

@@ -1,0 +1,50 @@
+# Perch
+
+A Mac app: a bare browser window that floats above everything, including
+full-screen apps. No tabs, one collapsible toolbar. Mainly for watching
+basketball. Built on Electron, so it shares nothing with Google Chrome.
+
+## Where things live
+
+- `app/` is what ships. `main.js` does nearly everything; the rest are named for
+  what they do. `strip.*` is the toolbar, `box.*` + `preload.js` the find box.
+- `dev/` tests, the test extension and the icon script, not shipped.
+  `mute-others.swift` is the helper behind `app/mute.js`.
+- `~/Library/Caches/perch-build` dependencies and build output. Safe to delete.
+- `~/Applications/Perch.app` the installed app; its sign-ins, extensions and
+  settings are in `~/Library/Application Support/Perch`.
+
+## Run and check
+
+`./build.sh run` from source, `./build.sh test /some/folder` for tests and
+screenshots (`--web` adds Wikipedia), `./build.sh` to build and install. Tests use
+a throwaway profile and show windows; leave the mouse alone. They need
+`playwright-core` in the npx cache, or `PLAYWRIGHT_CORE`.
+
+After each change: run the tests and look at the screenshots, quit Perch, then
+`./build.sh`. If window level or type changed, check over a full-screen app
+(`dev/fullscreen.swift` + `dev/windows.swift`). After touching ad blocking, check
+that YouTube still plays, live and not.
+
+## Things to know
+
+- The window is a `panel` at level `floating`: above full-screen apps, below
+  dialogs. It can have the keyboard while another app owns the menu bar, so
+  shortcuts are handled in `before-input-event` as well as the menu.
+- Electron grants pages every permission by default; keep `wirePermissions`.
+- Programs can't run from inside the packaged app's archive. Check anything that
+  starts one in the installed app too. A rebuild may make macOS ask again
+  before muting other apps.
+- Web pages must never get `preload.js`, `strip-` or `settings-preload.js`.
+- Electron 45 loads extensions' block lists (declarativeNetRequest) but never
+  applies them, so uBlock Origin Lite can't block requests. Ours does.
+- Pages cover anything the toolbar draws below itself, so tooltips are windows.
+- No Widevine: copy-protected streams don't play (checked December 2026).
+- The ad lists skip localhost; test hiding on another host name.
+- Icons are Phosphor. Every view is a process (about 70 MB); make few.
+- Raise Electron's version in `package.json` now and then for security fixes,
+  then run `./build.sh setup`.
+
+## Spending
+
+None. No paid APIs or services.

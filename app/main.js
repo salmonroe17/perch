@@ -1,0 +1,587 @@
+const { app, BaseWindow, BrowserWindow, ImageView, WebContentsView, Menu, clipboard, dialog, globalShortcut,
+  ipcMain, nativeImage, nativeTheme, screen, session, systemPreferences } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
+const { toUrl, toSite } = require('./address');
+const adblock = require('./adblock');
+const mute = require('./mute');
+const chat = require('./chat');
+const extensions = require('./extensions');
+const popups = require('./popups');
+const { THEMES, themeOf } = require('./themes');
+
+const home = () => state.home || 'https://www.google.com/';
+const TOGGLE = 'Alt+Shift+Space';
+const STRIP = 16; // height of the bar the window is dragged by
+const TOOLBAR = 36; // extra height when the toolbar is open
+const SLIDE = 220; // milliseconds; strip.html uses the same
+const MAX_BOOKMARKS = 3;
+const BOX = { width: 584, height: 68 };
+const file = (name) => path.join(__dirname, name);
+
+if (process.env.PERCH_DATA) app.setPath('userData', process.env.PERCH_DATA); // tests
+if (!app.requestSingleInstanceLock()) app.exit();
+
+// Don't keep an empty page process waiting in memory.
+app.commandLine.appendSwitch('disable-features', 'SpareRendererForSitePerProcess');
+
+// Look like plain Chrome, so sites don't serve a cut-down page.
+app.userAgentFallback = app.userAgentFallback.replace(/ (Electron|perch)\/\S+/gi, '');
+
+const shells = new Set(); // { win, page, box }
+let last = null; // the window used most recently
+
+// ---------- saved size, position and page ----------
+
+const statePath = () => path.join(app.getPath('userData'), 'window.json');
+let state = {};
+let saveTimer;
+function readState() {
+  try { state = JSON.parse(fs.readFileSync(statePath(), 'utf8')) || {}; } catch { state = {}; }
+}
+function writeState() {
+  clearTimeout(saveTimer);
+  try { fs.writeFileSync(statePath(), JSON.stringify(state)); } catch (e) { console.error(e); }
+}
+function remember(shell) {
+  if (shell !== last || shell.win.isDestroyed()) return;
+  state.bounds = shell.win.getBounds();
+  const url = shell.page.webContents.getURL();
+  if (/^https?:/.test(url)) state.url = url;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(writeState, 400);
+}
+function savedBounds() {
+  const b = state.bounds;
+  if (!b) return { width: 480, height: 640 };
+  const a = screen.getDisplayMatching(b).workArea;
+  const width = Math.min(b.width, a.width), height = Math.min(b.height, a.height);
+  return {
+    width, height,
+    x: Math.max(a.x, Math.min(b.x, a.x + a.width - width)),
+    y: Math.max(a.y, Math.min(b.y, a.y + a.height - height)),
+  };
+}
+
+// ---------- windows ----------
+
+function float(win) {
+  // Above every normal window, but below dialogs and macOS permission prompts.
+  win.setAlwaysOnTop(true, 'floating');
+  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+}
+
+function openWindow(url) {
+  const bounds = savedBounds();
+  if (last && !last.win.isDestroyed()) { bounds.x += 28; bounds.y += 28; }
+  const win = new BrowserWindow({
+    ...bounds, minWidth: 480, minHeight: 160, show: false,
+    webPreferences: { preload: file('strip-preload.js'), sandbox: false } /* our own page; the preload needs a module */,
+    type: 'panel', frame: false, fullscreenable: false, title: 'Perch',
+  });
+  float(win);
+  const page = new WebContentsView();
+  win.contentView.addChildView(page);
+  const shell = { win, page, box: null, full: false, top: null, theme: null, icon: null };
+  shells.add(shell);
+  last = shell;
+
+  let settle;
+  // The page slides, and is resized only once, so a playing video stays smooth.
+  const layout = (slide) => {
+    const [w, h] = win.getContentSize();
+    const top = shell.full ? 0 : STRIP + (state.toolbar !== false ? TOOLBAR : 0);
+    if (slide && top === shell.top) return;
+    clearTimeout(settle);
+    if (slide && !systemPreferences.getAnimationSettings().prefersReducedMotion) {
+      const height = h - Math.min(top, shell.top);
+      page.setBounds({ x: 0, y: shell.top, width: w, height });
+      page.setBounds({ x: 0, y: top, width: w, height }, { animate: { duration: SLIDE, easing: 'ease-in-out' } });
+      settle = setTimeout(() => { if (!win.isDestroyed()) layout(); }, SLIDE + 20);
+    } else page.setBounds({ x: 0, y: top, width: w, height: h - top });
+    shell.top = top;
+    const bw = Math.min(BOX.width, w);
+    shell.box?.setBounds({ x: Math.round((w - bw) / 2), y: top, width: bw, height: BOX.height });
+  };
+  const paint = () => {
+    const theme = themeOf(state.theme);
+    const color = theme?.color || shell.theme || (nativeTheme.shouldUseDarkColors ? '#202124' : '#ffffff');
+    win.setBackgroundColor(color);
+    const [red, green, blue] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+    shell.dark = theme ? theme.dark : red * 0.299 + green * 0.587 + blue * 0.114 < 150;
+    shell.draw();
+  };
+  shell.layout = layout;
+  shell.paint = paint;
+  shell.draw = () => {
+    if (win.isDestroyed()) return;
+    win.webContents.send('draw', {
+      open: state.toolbar !== false, ads: state.blockAds !== false, muted, chatOff: chatOff(shell), theme: themeOf(state.theme)?.css || null, popupsBlocked: popupsBlocked(), tab: page.webContents.id, extensions: extensions.list().length, dark: shell.dark,
+      address: addressOf(page.webContents),
+      canBack: page.webContents.navigationHistory.canGoBack(), canForward: page.webContents.navigationHistory.canGoForward(),
+      marks: drawnMarks(), canAdd: bookmarks().length < MAX_BOOKMARKS,
+    });
+  };
+  win.webContents.on('did-finish-load', shell.draw);
+  layout();
+  paint();
+  nativeTheme.on('updated', paint);
+  win.on('resize', () => { layout(); remember(shell); });
+  win.on('move', () => { shell.tip?.hide(); remember(shell); });
+  win.on('focus', () => {
+    last = shell;
+    extensions.selectTab(wc);
+    (shell.box?.getVisible() ? shell.box : page).webContents.focus();
+  });
+  win.on('closed', () => {
+    nativeTheme.off('updated', paint);
+    shells.delete(shell);
+    if (last === shell) last = [...shells].at(-1) || null;
+    page.webContents?.close();
+    clearTimeout(settle);
+    if (shell.tip && !shell.tip.isDestroyed()) shell.tip.destroy();
+    shell.box?.webContents?.close();
+  });
+
+  const wc = page.webContents;
+  extensions.addTab(wc, win);
+  wc.on('did-change-theme-color', (_e, color) => { shell.theme = color; paint(); });
+  wc.on('page-favicon-updated', (_e, urls) => {
+    shell.icon = urls[0];
+    const mark = bookmarks().find((b) => !b.icon && b.url === wc.getURL());
+    if (mark) fillIcon(mark, shell.icon);
+  });
+  wc.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) shell.icon = null; });
+  // Each frame gets this as it arrives; streams often sit in frames of their own.
+  const hideChat = () => { if (chatOff(shell)) chat.apply(wc, true); };
+  wc.on('dom-ready', hideChat);
+  wc.on('did-frame-finish-load', hideChat);
+  wc.on('frame-created', (_e, { frame }) => frame?.on('dom-ready', hideChat));
+  wc.on('page-title-updated', (_e, title) => win.setTitle(title));
+  for (const e of ['did-navigate', 'did-navigate-in-page']) wc.on(e, () => { remember(shell); shell.draw(); });
+  // Full-screen video fills this window rather than the whole display.
+  wc.on('enter-html-full-screen', () => { shell.full = true; layout(); });
+  wc.on('leave-html-full-screen', () => { shell.full = false; layout(); });
+  wirePage(wc, win);
+  wireKeys(win.webContents, win);
+
+  win.loadFile(file('strip.html'));
+  wc.loadURL(url || (state.start !== 'home' && state.url) || home()).catch(() => {});
+  win.show();
+  wc.focus();
+  return shell;
+}
+
+function toggle() {
+  const all = [...shells];
+  if (!all.length) return openWindow();
+  if (all.some((s) => s.win.isVisible())) all.forEach((s) => s.win.hide());
+  else {
+    all.forEach((s) => s.win.showInactive());
+    last.win.show();
+  }
+}
+
+// ---------- address and find box ----------
+
+// The page's address; for the error page, the address that failed.
+function addressOf(wc) {
+  const url = wc.getURL();
+  if (/^(https?|chrome-extension):/.test(url)) return url;
+  return (url.startsWith('file:') && new URL(url).searchParams.get('url')) || '';
+}
+// Made on first use: it costs a whole process.
+async function boxOf(shell) {
+  if (!shell.box) {
+    const box = new WebContentsView({ webPreferences: { preload: file('preload.js') } });
+    shell.box = box;
+    box.setBackgroundColor('#00000000');
+    box.setVisible(false);
+    shell.win.contentView.addChildView(box);
+    shell.layout();
+    wireKeys(box.webContents, shell.win);
+    shell.boxReady = box.webContents.loadFile(file('box.html'));
+  }
+  await shell.boxReady;
+  return shell.box;
+}
+async function openBox(shell, mode) {
+  if (!shell) return;
+  if (mode === 'address' && state.toolbar !== false && !shell.full) {
+    closeBox(shell);
+    shell.win.webContents.focus();
+    shell.win.webContents.send('type');
+    return;
+  }
+  const box = await boxOf(shell);
+  if (shell.win.isDestroyed()) return;
+  box.setVisible(true);
+  box.webContents.focus();
+  box.webContents.send('open', { mode, value: mode === 'address' ? addressOf(shell.page.webContents) : '' });
+}
+function closeBox(shell) {
+  if (!shell) return;
+  shell.page.webContents.stopFindInPage('keepSelection');
+  shell.box?.setVisible(false);
+  shell.page.webContents.focus();
+}
+const fromBox = (e) => [...shells].find((s) => s.box?.webContents === e.sender);
+ipcMain.on('go', (e, text) => {
+  const shell = fromBox(e);
+  const url = shell && toUrl(String(text));
+  if (!url) return;
+  closeBox(shell);
+  shell.page.webContents.loadURL(url).catch(() => {});
+});
+ipcMain.on('find', (e, text, forward, fresh) => {
+  const wc = fromBox(e)?.page.webContents;
+  if (!wc) return;
+  if (text) wc.findInPage(String(text), { forward: !!forward, findNext: !!fresh });
+  else wc.stopFindInPage('clearSelection');
+});
+ipcMain.on('close-box', (e) => closeBox(fromBox(e)));
+
+// ---------- toolbar ----------
+
+const bookmarks = () => (Array.isArray(state.bookmarks) ? state.bookmarks : []).slice(0, MAX_BOOKMARKS);
+const drawnMarks = () => bookmarks().map(({ title, icon }) => ({ title, icon }));
+const redraw = () => { for (const s of shells) { s.layout(true); s.draw(); } drawSettings(); };
+function change(values) {
+  Object.assign(state, values);
+  writeState();
+  redraw();
+}
+const foldToolbar = () => change({ toolbar: state.toolbar === false });
+// Kept as data, so drawing the toolbar never contacts the bookmarked sites.
+async function iconData(url) {
+  try {
+    if (!/^https?:/.test(url)) return /^data:image\//.test(url) && url.length < 200000 ? url : null;
+    const res = await session.defaultSession.fetch(url, { signal: AbortSignal.timeout(4000) });
+    const type = res.headers.get('content-type') || '';
+    const data = Buffer.from(await res.arrayBuffer());
+    return res.ok && type.startsWith('image/') && data.length < 200000 ? `data:${type.split(';')[0]};base64,${data.toString('base64')}` : null;
+  } catch { return null; }
+}
+const strip = (name, run) => ipcMain.on(name, (e, i) => {
+  const shell = [...shells].find((s) => s.win.webContents === e.sender);
+  if (shell) run(shell, i);
+});
+strip('fold', (shell) => { foldToolbar(); shell.page.webContents.focus(); });
+let muted = false; // never remembered: Perch always starts with other apps audible
+strip('mute', (shell) => mute.set(!mute.isOn(), (on) => { muted = on; redraw(); }, (why) => dialog.showMessageBox(shell.win, {
+  message: 'Other apps could not be muted', detail: why || 'The helper stopped unexpectedly.',
+})));
+const popupsBlocked = () => state.blockPopups !== false;
+strip('popups', () => change({ blockPopups: !popupsBlocked() }));
+// Sites whose chat is hidden, by host name.
+const hostOf = (shell) => { try { return new URL(addressOf(shell.page.webContents)).hostname; } catch { return ''; } };
+const chatSites = () => (Array.isArray(state.chatOff) ? state.chatOff : []);
+const chatOff = (shell) => chatSites().includes(hostOf(shell));
+strip('chat', (shell) => {
+  const host = hostOf(shell);
+  if (!host) return;
+  const off = !chatOff(shell);
+  change({ chatOff: off ? [...chatSites(), host] : chatSites().filter((h) => h !== host) });
+  for (const s of shells) if (hostOf(s) === host) chat.apply(s.page.webContents, off);
+});
+strip('settings', () => openSettings());
+strip('tip', (shell, tip) => {
+  if (!tip || !shell.win.isVisible()) return shell.tip?.hide();
+  const png = Buffer.from(String(tip.image).split(',')[1] || '', 'base64');
+  const image = nativeImage.createFromBuffer(png, { scaleFactor: tip.scale });
+  if (image.isEmpty()) return;
+  if (!shell.tip) {
+    // Pages always cover drawings in their own window, so this is a window of
+    // its own. It holds a picture, not a web page, so it costs no process.
+    shell.tip = new BaseWindow({
+      parent: shell.win, type: 'panel', frame: false, transparent: true, hasShadow: false, focusable: false,
+      resizable: false, roundedCorners: false, show: false,
+    });
+    shell.tip.setIgnoreMouseEvents(true);
+    shell.tip.setContentView(new ImageView());
+    float(shell.tip);
+  }
+  const b = shell.win.getBounds();
+  const x = Math.round(Math.max(6, Math.min(tip.center - tip.width / 2, b.width - tip.width - 6)));
+  shell.tip.setBounds({ x: b.x + x, y: b.y + shell.top + 4, width: tip.width, height: tip.height });
+  shell.tip.contentView.setImage(image);
+  shell.tip.showInactive();
+});
+strip('home', (shell) => { shell.page.webContents.loadURL(home()).catch(() => {}); });
+strip('back', (shell) => shell.page.webContents.navigationHistory.goBack());
+strip('forward', (shell) => shell.page.webContents.navigationHistory.goForward());
+strip('leave', (shell) => shell.page.webContents.focus());
+strip('type', (shell, text) => {
+  const url = toUrl(String(text));
+  if (!url) return;
+  shell.page.webContents.loadURL(url).catch(() => {});
+  shell.page.webContents.focus();
+});
+strip('ads', () => {
+  change({ blockAds: state.blockAds === false });
+  adblock.setEnabled(state.blockAds);
+  for (const s of shells) s.page.webContents.reload();
+});
+// Uses the icon the page names, else the site's usual /favicon.ico.
+async function fillIcon(mark, named) {
+  const icon = (named && await iconData(named)) || await iconData(new URL('/favicon.ico', mark.url).href);
+  if (!icon || !bookmarks().includes(mark)) return;
+  mark.icon = icon;
+  change({});
+}
+strip('add', async (shell) => {
+  const wc = shell.page.webContents;
+  const url = wc.getURL();
+  if (!/^https?:/.test(url) || bookmarks().length >= MAX_BOOKMARKS || bookmarks().some((b) => b.url === url)) return;
+  const mark = { url, title: wc.getTitle() || new URL(url).hostname, icon: null };
+  const icon = shell.icon;
+  change({ bookmarks: [...bookmarks(), mark] });
+  await fillIcon(mark, icon);
+});
+strip('visit', (shell, i) => {
+  const mark = bookmarks()[i];
+  if (!mark) return;
+  shell.page.webContents.loadURL(mark.url).catch(() => {});
+  shell.page.webContents.focus();
+});
+const removeBookmark = (mark) => change({ bookmarks: bookmarks().filter((b) => b !== mark) });
+strip('mark-menu', (shell, i) => {
+  const mark = bookmarks()[i];
+  if (mark) Menu.buildFromTemplate([{ label: 'Remove Bookmark', click: () => removeBookmark(mark) }]).popup({ window: shell.win });
+});
+
+// ---------- settings window ----------
+
+let settings = null;
+function drawSettings() {
+  settings?.webContents.send('draw', { home: home(), start: state.start === 'home' ? 'home' : 'last', theme: themeOf(state.theme)?.id || 'site', themes: THEMES, marks: drawnMarks(), extensions: extensions.list() });
+}
+function openSettings() {
+  if (settings) return settings.show();
+  settings = new BrowserWindow({
+    width: 440, height: 660, minWidth: 360, minHeight: 320, minimizable: false, maximizable: false, fullscreenable: false, show: false,
+    type: 'panel', title: 'Perch Settings', webPreferences: { preload: file('settings-preload.js') },
+  });
+  float(settings);
+  wireKeys(settings.webContents, settings);
+  settings.webContents.on('did-finish-load', () => { drawSettings(); settings.show(); });
+  settings.on('closed', () => { settings = null; });
+  settings.loadFile(file('settings.html'));
+}
+const fromSettings = (e) => !!settings && e.sender === settings.webContents;
+ipcMain.handle('apply-settings', (e, v) => {
+  if (!fromSettings(e)) return null;
+  const url = toSite(String(v.home));
+  if (!url) return null;
+  change({ home: url, start: v.start === 'home' ? 'home' : 'last', theme: themeOf(v.theme)?.id || 'site' });
+  for (const s of shells) s.paint();
+  return url;
+});
+ipcMain.on('open-store', (e) => { if (fromSettings(e)) openWindow(extensions.STORE); });
+ipcMain.on('extension-options', (e, id) => {
+  const page = fromSettings(e) && extensions.list().find((x) => x.id === id)?.options;
+  if (page) openWindow(page);
+});
+ipcMain.on('remove-extension', (e, id) => { if (fromSettings(e)) extensions.remove(id).catch(console.error); });
+ipcMain.on('remove-mark', (e, i) => { if (fromSettings(e) && bookmarks()[i]) removeBookmark(bookmarks()[i]); });
+
+// ---------- shortcuts ----------
+
+const shellOf = (win) => [...shells].find((s) => s.win === win);
+function target() {
+  const win = BrowserWindow.getFocusedWindow() || last?.win;
+  if (win && win === settings) return { win, shell: null, wc: null };
+  return win && { win, shell: shellOf(win), wc: shellOf(win)?.page.webContents || win.webContents };
+}
+const zoom = (t, by) => t.wc.setZoomLevel(by ? Math.max(-7, Math.min(9, t.wc.getZoomLevel() + by)) : 0);
+const COMMANDS = {
+  address: ['Open Address Box', 'Cmd+L', (t) => openBox(t.shell, 'address')],
+  find: ['Find on Page', 'Cmd+F', (t) => openBox(t.shell, 'find')],
+  back: ['Back', 'Cmd+[', (t) => t.wc.navigationHistory.goBack()],
+  forward: ['Forward', 'Cmd+]', (t) => t.wc.navigationHistory.goForward()],
+  home: ['Home', 'Shift+Cmd+H', (t) => { t.wc.loadURL(home()).catch(() => {}); }],
+  settings: ['Settings…', 'Cmd+,', () => openSettings()],
+  reload: ['Reload', 'Cmd+R', (t) => t.wc.reload()],
+  zoomIn: ['Zoom In', 'Cmd+=', (t) => zoom(t, 0.5)],
+  zoomOut: ['Zoom Out', 'Cmd+-', (t) => zoom(t, -0.5)],
+  zoomReset: ['Actual Size', 'Cmd+0', (t) => zoom(t, 0)],
+  print: ['Print…', 'Cmd+P', (t) => t.wc.print()],
+  tools: ['Developer Tools', 'Alt+Cmd+I', (t) => t.wc.openDevTools({ mode: 'detach' })],
+  toolbar: ['Show or Hide Toolbar', 'Shift+Cmd+B', foldToolbar],
+  close: ['Close Window', 'Cmd+W', (t) => t.win.close()],
+};
+const allowed = (id, t) => t.win !== settings || ['close', 'settings', 'toolbar'].includes(id);
+// The window is a panel, which can take keys while another app owns the menu
+// bar, so shortcuts are read here as well as from the menu.
+function wireKeys(wc, win) {
+  wc.on('before-input-event', (e, i) => {
+    if (i.type !== 'keyDown' || !i.meta || i.control) return;
+    const key = i.shift ? (i.alt ? '' : 'Shift+Cmd+' + i.code.replace('Key', '')) : i.alt ? (i.code === 'KeyI' ? 'Alt+Cmd+I' : '') : 'Cmd+' + i.key.toUpperCase();
+    if (key === 'Cmd+N') { e.preventDefault(); return void openWindow(home()); }
+    const id = Object.keys(COMMANDS).find((c) => COMMANDS[c][1] === key);
+    if (!id || !allowed(id, { win })) return;
+    const cmd = COMMANDS[id];
+    e.preventDefault();
+    const shell = shellOf(win);
+    cmd[2]({ win, shell, wc: shell?.page.webContents || win.webContents });
+  });
+}
+function buildMenu() {
+  const item = (id) => {
+    const [label, accelerator, run] = COMMANDS[id];
+    return { label, accelerator, click: () => { const t = target(); if (t && allowed(id, t)) run(t); } };
+  };
+  const sep = { type: 'separator' };
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { label: 'Perch', submenu: [{ role: 'about' }, sep, item('settings'), sep,
+      { label: 'Show or Hide', accelerator: TOGGLE, registerAccelerator: false, click: toggle },
+      sep, { role: 'quit' }] },
+    { label: 'File', submenu: [
+      { label: 'New Window', accelerator: 'Cmd+N', click: () => openWindow(home()) },
+      item('address'), item('print'), item('close')] },
+    { role: 'editMenu' },
+    { label: 'View', submenu: [item('back'), item('forward'), item('home'), item('reload'), sep, item('find'), sep,
+      item('toolbar'), sep,
+      item('zoomIn'), item('zoomOut'), item('zoomReset'), sep, item('tools')] },
+  ]));
+}
+
+// ---------- behaviour of web pages ----------
+
+function wirePage(wc, win) {
+  wireKeys(wc, win);
+  wc.setWindowOpenHandler(({ url, disposition }) => {
+    if (popupsBlocked() && !popups.isSignIn(url)) {
+      popups.follow(wc, url);
+      return { action: 'deny' };
+    }
+    // Real pop-ups (sign-in windows) must stay linked to the page that opened them.
+    if (disposition === 'new-window') {
+      return { action: 'allow', overrideBrowserWindowOptions: { fullscreenable: false, alwaysOnTop: true } };
+    }
+    if (/^https?:/.test(url)) {
+      if (disposition === 'background-tab') openWindow(url);
+      else wc.loadURL(url).catch(() => {});
+    }
+    return { action: 'deny' };
+  });
+  wc.on('will-navigate', (d) => { if (popupsBlocked() && popups.isHijack(wc, d)) d.preventDefault(); });
+  wc.on('did-create-window', (child) => { float(child); wirePage(child.webContents, child); });
+  wc.on('did-fail-load', (_e, code, why, url, isMain) => {
+    if (isMain && code !== -3) wc.loadFile(file('error.html'), { query: { url, why } }).catch(() => {});
+  });
+  wc.on('will-prevent-unload', (e) => {
+    const leave = dialog.showMessageBoxSync(win, {
+      message: 'Leave this page?', detail: 'Changes you made may not be saved.',
+      buttons: ['Leave', 'Stay'], defaultId: 0, cancelId: 1,
+    }) === 0;
+    if (leave) e.preventDefault();
+  });
+  wc.on('context-menu', (_e, p) => {
+    const m = [];
+    for (const word of p.dictionarySuggestions) m.push({ label: word, click: () => wc.replaceMisspelling(word) });
+    if (m.length) m.push({ type: 'separator' });
+    if (/^https?:/.test(p.linkURL)) m.push(
+      { label: 'Open Link in New Window', click: () => openWindow(p.linkURL) },
+      { label: 'Copy Link', click: () => clipboard.writeText(p.linkURL) }, { type: 'separator' });
+    if (p.mediaType === 'image' && p.hasImageContents) m.push(
+      { label: 'Copy Image', click: () => wc.copyImageAt(p.x, p.y) },
+      { label: 'Save Image…', click: () => wc.downloadURL(p.srcURL) }, { type: 'separator' });
+    if (p.isEditable) m.push({ role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' });
+    else if (p.selectionText) m.push({ role: 'copy' });
+    else m.push(
+      { label: 'Back', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() },
+      { label: 'Forward', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() },
+      { label: 'Reload', click: () => wc.reload() });
+    const added = extensions.menuItems(wc, p);
+    if (added.length) m.push({ type: 'separator' }, ...added);
+    m.push({ type: 'separator' }, { label: 'Inspect', click: () => wc.inspectElement(p.x, p.y) });
+    Menu.buildFromTemplate(m).popup({ window: win });
+  });
+}
+
+// Electron allows every permission unless told otherwise. Ask, like Chrome does.
+const HARMLESS = new Set(['fullscreen', 'pointerLock', 'clipboard-sanitized-write']);
+const ASK = {
+  media: 'use your camera or microphone', geolocation: 'know your location',
+  notifications: 'show notifications', 'clipboard-read': 'read your clipboard',
+  openExternal: 'open another app',
+};
+const answers = new Map(); // until Perch quits
+const originOf = (url) => { try { return new URL(url).origin; } catch { return ''; } };
+function wirePermissions() {
+  const ses = session.defaultSession;
+  const keyOf = (permission, origin, d) => [origin, permission,
+    permission === 'media' ? [...(d.mediaTypes || [])].sort().join() : d.externalURL || ''].join('|');
+  ses.setPermissionCheckHandler((_wc, permission, origin) => HARMLESS.has(permission) ||
+    [...answers].some(([k, yes]) => yes && k.startsWith(`${originOf(origin)}|${permission}|`)));
+  ses.setPermissionRequestHandler(async (wc, permission, done, d) => {
+    if (HARMLESS.has(permission)) return done(true);
+    if (!ASK[permission]) return done(false);
+    const origin = originOf(d.securityOrigin || d.requestingUrl || wc.getURL());
+    const key = keyOf(permission, origin, d);
+    if (!answers.has(key)) {
+      const win = [...shells].find((s) => s.page.webContents === wc)?.win || BrowserWindow.fromWebContents(wc);
+      const options = {
+        message: `Allow ${origin} to ${ASK[permission]}?`, detail: d.externalURL || '',
+        buttons: ['Allow', 'Block'], defaultId: 1, cancelId: 1,
+      };
+      const { response } = await (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options));
+      answers.set(key, response === 0);
+    }
+    let yes = answers.get(key);
+    if (yes && permission === 'media') {
+      for (const t of d.mediaTypes || []) {
+        yes = yes && await systemPreferences.askForMediaAccess(t === 'video' ? 'camera' : 'microphone');
+      }
+    }
+    done(yes);
+  });
+}
+
+// ---------- start ----------
+
+// Electron's own error box freezes every window until it is dismissed.
+process.on('uncaughtException', (e) => {
+  console.error(e);
+  if (last && !last.win.isDestroyed()) dialog.showMessageBox(last.win, { message: 'Something went wrong in Perch', detail: e.message });
+});
+
+const reveal = () => { if (app.isReady()) last ? last.win.show() : openWindow(); };
+app.on('second-instance', reveal);
+app.on('activate', reveal);
+app.on('window-all-closed', () => {}); // stay in the Dock, like other Mac apps
+app.on('before-quit', () => { if (last) remember(last); writeState(); });
+app.whenReady().then(async () => {
+  readState();
+  buildMenu();
+  wirePermissions();
+  if (!globalShortcut.register(TOGGLE, toggle)) console.error(`${TOGGLE} is taken by another app`);
+  let popupUsed = 0; // when an extension's pop-up was last open
+  const extensionPage = (url) => {
+    if (!popupsBlocked() || !last) return openWindow(url || home());
+    if (url && Date.now() - popupUsed < 1500) last.page.webContents.loadURL(url).catch(() => {});
+    return last;
+  };
+  const shellWith = (wc) => [...shells].find((s) => s.page.webContents === wc);
+  await Promise.all([adblock.start(state.blockAds !== false), extensions.start({
+    // Perch has no tabs, so an extension's new tab is a new window. While those
+    // are blocked it uses this window if asked for from the extension's own
+    // pop-up (its settings, say), and is ignored otherwise (welcome pages).
+    createTab: async (d) => { const s = extensionPage(d.url); return [s.page.webContents, s.win]; },
+    selectTab: (wc) => shellWith(wc)?.win.show(),
+    removeTab: (wc) => shellWith(wc)?.win.close(),
+    createWindow: async (d) => extensionPage([d.url].flat()[0]).win,
+    removeWindow: (win) => { if (shellOf(win)) win.close(); },
+  }, async (name, detail, icon) => {
+    const options = { message: `Add "${name}" to Perch?`, detail, icon, buttons: ['Add', 'Cancel'], defaultId: 0, cancelId: 1 };
+    return (await (last ? dialog.showMessageBox(last.win, options) : dialog.showMessageBox(options))).response === 0;
+  }, () => setImmediate(redraw)).catch((e) => console.error('Extensions:', e))]);
+  extensions.onPopup((popup) => {
+    if (!popup.browserWindow) return;
+    float(popup.browserWindow);
+    popupUsed = Infinity;
+    popup.browserWindow.once('closed', () => { popupUsed = Date.now(); });
+  });
+  if (!last) openWindow();
+});

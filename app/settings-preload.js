@@ -1,0 +1,10 @@
+// Only the settings window gets this. Web pages have no access to the app.
+const { contextBridge, ipcRenderer } = require('electron');
+contextBridge.exposeInMainWorld('perch', {
+  onDraw: (fn) => ipcRenderer.on('draw', (_e, data) => fn(data)),
+  apply: (values) => ipcRenderer.invoke('apply-settings', values),
+  openStore: () => ipcRenderer.send('open-store'),
+  openOptions: (id) => ipcRenderer.send('extension-options', id),
+  removeExtension: (id) => ipcRenderer.send('remove-extension', id),
+  remove: (index) => ipcRenderer.send('remove-mark', index),
+});

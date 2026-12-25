@@ -1,0 +1,18 @@
+{
+  "name": "perch",
+  "productName": "Perch",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A bare Chromium window that floats above everything",
+  "main": "app/main.js",
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "45.8.2"
+  },
+  "dependencies": {
+    "@ghostery/adblocker-electron": "2.20.3",
+    "electron-chrome-extensions": "4.10.0",
+    "electron-chrome-web-store": "0.13.0",
+    "tldts-experimental": "7.6.10"
+  }
+}
