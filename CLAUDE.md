@@ -31,6 +31,10 @@ Windows: `build.ps1` does what `build.sh` does. There is no Windows PC here, so
 `.github/workflows/windows.yml` builds and tests it on GitHub at each push; look
 at the run's screenshots too.
 
+Downloads: raise `version` in `package.json`, then push the matching tag
+(`v1.0.1`) from `main`. `release.yml` builds both apps and publishes them; the
+README's buttons always point at the newest.
+
 After each change: run the tests and look at the screenshots, quit Perch, then
 `./build.sh`. If window level or type changed, check over a full-screen app
 (`dev/fullscreen.swift` + `dev/windows.swift`). After touching ad blocking, check
@@ -54,6 +58,8 @@ that YouTube still plays, live and not.
 - No Widevine: copy-protected streams don't play (checked December 2026).
 - The ad lists skip localhost; test hiding on another host name.
 - Icons are Phosphor. Every view is a process (about 70 MB); make few.
+- The sidebar is drawn in `strip.html` itself (`sidebar.js`), so it costs no
+  process. `scores.js` gets the scores from ESPN's free, undocumented scoreboard.
 - Raise Electron's version in `package.json` now and then for security fixes,
   then run `./build.sh setup`.
 

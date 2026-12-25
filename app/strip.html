@@ -57,6 +57,27 @@
   #bar #messenger.new { opacity: 1; }
   #marks { display: flex; gap: 4px; }
   #marks img { width: 16px; height: 16px; flex: none; }
+  /* Its width is SIDEBAR in main.js. */
+  #sidebar-panel { position: absolute; right: 0; bottom: 0; width: 220px; box-sizing: border-box; padding: 6px 8px 12px; overflow-y: auto; scrollbar-width: thin;
+    border-left: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
+  #sidebar-panel h2 { display: flex; align-items: center; gap: 4px; margin: 0; font: 600 13px system-ui; }
+  #scores-toggle { flex: 1; justify-content: flex-start; gap: 8px; height: 32px; padding: 0 8px; }
+  #scores-toggle svg { width: 12px; height: 12px; transition: transform 160ms; }
+  #scores-toggle[aria-expanded=false] svg { transform: rotate(-90deg); }
+  #scores-refresh { width: 28px; height: 28px; }
+  #scores-refresh.busy svg { animation: turn 900ms linear infinite; }
+  @keyframes turn { to { transform: rotate(1turn); } }
+  @media (prefers-reduced-motion: reduce) { #scores-toggle svg { transition: none; } #scores-refresh.busy svg { animation: none; opacity: .4; } }
+  #scores-note { margin: 6px 8px; opacity: .75; }
+  #games { list-style: none; margin: 0; padding: 0; }
+  #games li { display: flex; align-items: center; gap: 10px; padding: 8px; }
+  #games li + li { border-top: 1px solid color-mix(in srgb, currentColor 13%, transparent); }
+  #games li > div:first-child { flex: 1; display: grid; gap: 4px; }
+  .team { display: flex; align-items: center; gap: 8px; height: 22px; font-size: 13px; }
+  .team img, .team i { width: 22px; height: 22px; flex: none; }
+  .team b { flex: 1; font-weight: 600; }
+  .team span { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .when { width: 58px; flex: none; text-align: right; opacity: .8; font-variant-numeric: tabular-nums; }
 </style>
 <!-- Icons: Phosphor (MIT) -->
 <script src="icons.js"></script>
@@ -83,6 +104,7 @@
   <button id="chat"><svg><use/></svg></button>
   <button id="history"><svg><use href="#clock-counter-clockwise"/></svg></button>
   <button id="incognito"><svg><use href="#detective"/></svg></button>
+  <button id="sidebar"><svg><use/></svg></button>
   <browser-action-list id="extensions" alignment="bottom left"></browser-action-list>
   <button id="more"><svg><use href="#dots-three"/></svg></button>
   <div id="line"></div>
@@ -91,4 +113,12 @@
   <button id="add" data-tip="Bookmark this page" aria-label="Bookmark this page"><svg><use href="#plus"/></svg></button>
   <button id="settings" data-tip="Settings" aria-label="Settings"><svg><use href="#gear-six"/></svg></button>
 </div>
+<aside id="sidebar-panel" aria-label="Sidebar" hidden>
+  <section>
+    <h2><button id="scores-toggle" aria-controls="scores-body"><svg><use href="#caret-down"/></svg>NBA scores</button>
+      <button id="scores-refresh" data-tip="Refresh" aria-label="Refresh scores"><svg><use href="#arrow-clockwise"/></svg></button></h2>
+    <div id="scores-body"><p id="scores-note" role="status"></p><ul id="games"></ul></div>
+  </section>
+</aside>
 <script src="strip.js"></script>
+<script src="sidebar.js"></script>

@@ -20,19 +20,20 @@ function fold(open) {
   bar.classList.toggle('shut', !open);
 }
 // Beside another site, only the buttons that mean something there are shown.
-const SIDES = { messenger: ['pin', 'mute'], youtube: ['pin', 'mute', 'ads', 'chat'] };
+const SIDES = { messenger: ['pin', 'sidebar', 'mute'], youtube: ['pin', 'sidebar', 'mute', 'ads', 'chat'] };
 // The buttons a person can move into the dropdown.
-const ACTIONS = ['home', 'pin', 'mute', 'ads', 'popups', 'chat', 'history', 'incognito'];
+const ACTIONS = ['home', 'pin', 'sidebar', 'mute', 'ads', 'popups', 'chat', 'history', 'incognito'];
 const NAMES = { home: 'Home', history: 'History' };
 const buttonOf = (id) => [...$('extensions').shadowRoot.querySelectorAll('.action')].find((b) => b.id === id);
 let drawn = null, open = null, shut = { kind: null, at: 0 };
 const extensionsTucked = () => drawn.groupActions && drawn.extensions;
+const actionsHere = (d) => (SIDES[d.side] || ACTIONS).filter((id) => !d.hidden.includes(id));
 function menuItems(kind) {
   if (kind === 'marks') {
     return [...drawn.marks.map((m, i) => ({ id: 'mark:' + i, label: m.title, image: m.icon, icon: 'globe', shown: shownMarks.has(i) })).filter((m) => !m.shown),
-      { id: 'add', label: 'Bookmark this page', icon: 'plus' }];
+      ...(canAdd(drawn) ? [{ id: 'add', label: 'Bookmark this page', icon: 'plus' }] : [])];
   }
-  const items = (SIDES[drawn.side] || ACTIONS).filter((id) => $(id).hidden).map((id) => ({
+  const items = actionsHere(drawn).filter((id) => $(id).hidden).map((id) => ({
     id, label: NAMES[id] || $(id).dataset.tip, icon: $(id).querySelector('use').getAttribute('href').slice(1),
     pressed: $(id).getAttribute('aria-pressed') === null ? null : $(id).getAttribute('aria-pressed') === 'true',
   }));
@@ -45,23 +46,32 @@ function menuItems(kind) {
 }
 // Whatever isn't pinned goes in a dropdown, and so does what doesn't fit.
 let shownMarks = new Set();
+const canAdd = (d) => d.canAdd && !d.hidden.includes('add');
 function arrange() {
   const d = drawn;
-  const all = SIDES[d.side] || ACTIONS, aside = d.side !== 'browser';
+  const all = actionsHere(d), aside = d.side !== 'browser';
+  const shows = (id) => !d.hidden.includes(id);
   const acts = d.groupActions ? [] : all.filter((id) => !d.unpinned.includes(id));
-  const marks = aside || d.groupMarks ? [] : d.marks.flatMap((m, i) => (m.pinned ? [i] : []));
-  const more = () => d.groupActions || acts.length < all.length;
-  const moreMarks = () => !aside && (d.groupMarks || marks.length < d.marks.length);
-  // Each button takes 32; the address field, line, edges and the switch take 198.
-  const width = () => 198 + 32 * (3 + acts.length + marks.length + more() + (moreMarks() || d.canAdd) + (d.extensions && !d.groupActions ? 1 : 0));
+  const marks = aside || d.groupMarks || !shows('bookmarks') ? [] : d.marks.flatMap((m, i) => (m.pinned ? [i] : []));
+  const more = () => (d.groupActions ? all.length > 0 || !!d.extensions : acts.length < all.length);
+  const moreMarks = () => !aside && shows('bookmarks') && (marks.length < d.marks.length || (d.groupMarks && canAdd(d)));
+  const others = ['messenger', 'youtube'].filter(shows);
+  const places = { back: d.side !== 'messenger' && shows('back'), forward: d.side !== 'messenger' && shows('forward'), url: !aside && shows('url'), settings: shows('settings') };
+  const add = () => !aside && canAdd(d) && !moreMarks();
+  const line = () => !aside && (marks.length > 0 || moreMarks() || add());
+  // Each button takes 32, the line 13, the address field 64, each side 28.
+  const width = () => 20 + (others.length ? 34 + 28 * others.length : 0) + 64 * places.url + 13 * line()
+    + 32 * (places.back + places.forward + places.settings + acts.length + marks.length + more() + moreMarks() + add() + (d.groupActions ? 0 : Math.min(d.extensions, 3)));
   while (width() > innerWidth && (acts.length || marks.length)) (acts.length ? acts : marks).pop();
   for (const id of ACTIONS) $(id).hidden = !acts.includes(id);
+  for (const id in places) $(id).hidden = !places[id];
+  for (const id of ['messenger', 'youtube']) $(id).hidden = !others.includes(id);
+  $('sides').hidden = !others.length;
   $('more').hidden = !more();
   $('more-marks').hidden = !moreMarks();
-  $('add').hidden = aside || !d.canAdd || moreMarks(); // the dropdown has it too
-  for (const id of ['back', 'forward']) $(id).hidden = d.side === 'messenger';
-  for (const id of ['url', 'line']) $(id).hidden = aside;
-  $('gap').hidden = !aside;
+  $('add').hidden = !add();
+  $('line').hidden = !line();
+  $('gap').hidden = places.url;
   shownMarks = new Set(marks);
 }
 function showMenu(kind, refresh) {
@@ -119,6 +129,10 @@ function draw(d) {
   label($('more'), 'More buttons');
   label($('more-marks'), 'Bookmarks');
   arrange();
+  icon($('sidebar'), d.sidebarOn ? 'sidebar-simple-fill' : 'sidebar-simple');
+  label($('sidebar'), d.sidebarOn ? 'Hide sidebar' : 'Show sidebar');
+  $('sidebar').setAttribute('aria-pressed', d.sidebarOn);
+  drawSidebar(d);
   icon($('pin'), d.onTop ? 'push-pin-fill' : 'push-pin-slash');
   label($('pin'), d.onTop ? 'Floats above everything' : 'Acts like a normal window');
   $('pin').setAttribute('aria-pressed', d.onTop);
@@ -145,6 +159,7 @@ $('fold').onclick = () => perch.send('fold');
 for (const id of ['close', 'minimize', 'fill']) $(id).onclick = () => perch.send(id);
 $('ads').onclick = () => perch.send('ads');
 for (const id of ['browser', 'messenger', 'youtube']) $(id).onclick = () => perch.send('side', id);
+$('sidebar').onclick = () => perch.send('sidebar');
 $('pin').onclick = () => perch.send('pin');
 $('mute').onclick = () => perch.send('mute');
 $('popups').onclick = () => perch.send('popups');

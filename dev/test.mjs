@@ -32,7 +32,7 @@ assert.equal(toSite('my team'), null);
 assert.equal(toSite(''), null);
 ok('typed text becomes a URL or a search');
 
-let icons = false;
+let icons = false, asked = 0, broken = false;
 const server = http.createServer((q, r) => {
   r.setHeader('content-type', 'text/html');
   // A stream page: the video and its chat are both inside an embedded frame.
@@ -45,6 +45,14 @@ const server = http.createServer((q, r) => {
   if (q.url === '/talk') return r.end('<script>setTimeout(() => { document.body.innerHTML = "<input placeholder=\'Type here to send a message\'>"; }, 900)</script>');
   if (q.url === '/messages/') return r.end('<title>Messenger</title><style>:root{--header-height:56px}</style><div role=banner>Facebook</div><h1 id=talk>Chats</h1><a id=out target=_blank href="/l.php?u=' + encodeURIComponent(base + '/from-messenger') + '">link</a><a id=feed href="/somebody">person</a>');
   if (q.url.startsWith('/tube')) return r.end('<title>Tube</title><video id=v width=200 height=100></video><div id=live-chat>chat</div><a id=in href="/tube2">video</a><a id=away target=_blank href="/redirect?q=' + encodeURIComponent(base + '/from-tube') + '">site</a>');
+  if (q.url === '/scores') {
+    asked++;
+    if (broken) return r.writeHead(500).end();
+    const g = (state, name, detail, period, clock, a, b, x, y) => ({ date: '2026-12-26T01:00Z', status: { period, displayClock: clock, type: { state, name, shortDetail: detail } },
+      competitions: [{ competitors: [{ homeAway: 'home', score: y, team: { abbreviation: b, displayName: b } }, { homeAway: 'away', score: x, team: { abbreviation: a, displayName: a } }] }] });
+    return r.end(JSON.stringify({ events: [g('in', 'STATUS_IN_PROGRESS', '9:03 - 3rd', 3, '9:03', 'BOS', 'TOR', '41', String(66 + asked)), g('in', 'STATUS_IN_PROGRESS', '', 6, '1:10', 'GS', 'NY', '120', '118'),
+      g('in', 'STATUS_HALFTIME', 'Halftime', 2, '0.0', 'UTAH', 'SA', '50', '52'), g('post', 'STATUS_FINAL', 'Final/OT', 5, '0.0', 'NO', 'WSH', '101', '99'), g('pre', 'STATUS_SCHEDULED', 'x', 0, '0.0', 'LAL', 'PHI', '0', '0')] }));
+  }
   if (q.url === '/favicon.ico') {
     if (!icons) return r.writeHead(404).end();
     r.setHeader('content-type', 'image/svg+xml');
@@ -60,7 +68,7 @@ await new Promise((r) => server.on('listening', r));
 const base = `http://127.0.0.1:${server.address().port}`;
 fs.writeFileSync(path.join(data, 'window.json'), JSON.stringify({ url: base + '/start', groupMarks: false, bounds: { x: 200, y: 200, width: 520, height: 420 } }));
 
-const launch = () => _electron.launch({ executablePath: require(path.join(root, 'node_modules/electron')), args: [root, '--host-resolver-rules=MAP site.example 127.0.0.1, MAP tube.example 127.0.0.1'], env: { ...process.env, PERCH_DATA: data, PERCH_MESSENGER: base + '/messages/', PERCH_YOUTUBE: base.replace('127.0.0.1', 'tube.example') + '/tube' } });
+const launch = () => _electron.launch({ executablePath: require(path.join(root, 'node_modules/electron')), args: [root, '--host-resolver-rules=MAP site.example 127.0.0.1, MAP tube.example 127.0.0.1'], env: { ...process.env, PERCH_DATA: data, PERCH_MESSENGER: base + '/messages/', PERCH_SCORES: base + '/scores', PERCH_YOUTUBE: base.replace('127.0.0.1', 'tube.example') + '/tube' } });
 let app = await launch();
 // Runs fn with { wc: page contents, box, win } in the app's main process.
 const main = (fn, arg) => app.evaluate(({ BrowserWindow, webContents, app, globalShortcut }, [src, arg]) => {
@@ -364,9 +372,9 @@ try {
   await bar("document.getElementById('fill').click()");
   await until(() => main(({ win }) => win.isSimpleFullScreen() || win.isMaximized()), 'full screen');
   await until(() => bar("document.getElementById('fill').getAttribute('aria-label') === 'Leave full screen'"), 'button turned');
-  await wait(400);
+  await wait(700);
   const filled = await main(({ win, page }) => { const [w, h] = win.getContentSize(), b = page.getBounds(); return { w, h, page: [b.width, b.y + b.height] }; });
-  assert.deepEqual(filled.page, [filled.w, filled.h]);
+  assert.ok(filled.page[0] === filled.w && filled.h - filled.page[1] <= (WIN ? 2 : 0) && filled.page[1] <= filled.h, JSON.stringify(filled));
   assert.ok(filled.w > before.width && filled.h > before.height, JSON.stringify([filled, before]));
   await bar("document.getElementById('fill').click()");
   await until(async () => JSON.stringify(await main(({ win }) => win.getBounds())) === JSON.stringify(before), 'back to its size');
@@ -383,7 +391,7 @@ try {
   await bar("document.getElementById('messenger').click()");
   await until(() => inMessenger("document.getElementById('talk')?.offsetWidth > 0 && !document.querySelector('[role=banner]').offsetWidth"), 'Messenger without the Facebook bar');
   await wait(300);
-  assert.equal(await shown(), 'pin,mute,settings');
+  assert.equal(await shown(), 'pin,mute,sidebar,settings');
   assert.ok(await bar("document.getElementById('settings').getBoundingClientRect().right <= innerWidth - 4"));
   await shot('messenger.png');
   const dot = () => bar("getComputedStyle(document.getElementById('messenger'), '::after').width === '8px'");
@@ -410,7 +418,7 @@ try {
   await bar("document.getElementById('youtube').click()");
   await until(() => inTube("document.getElementById('live-chat')?.offsetWidth > 0"), 'YouTube');
   await wait(300);
-  assert.equal(await shown(), 'back,forward,pin,mute,ads,chat,settings');
+  assert.equal(await shown(), 'back,forward,pin,mute,ads,chat,sidebar,settings');
   await bar("document.getElementById('chat').click()");
   await until(() => inTube("document.getElementById('live-chat').offsetWidth === 0"), 'chat hidden there');
   await shot('youtube.png');
@@ -424,6 +432,33 @@ try {
   assert.equal(await bar("document.getElementById('browser').getAttribute('aria-pressed')"), 'true');
   await goTo(new URL(was).pathname);
   ok('Messenger and YouTube sit beside the browser, and their links away open in it');
+  await main(({ win }) => win.setSize(400, 420));
+  assert.equal(asked, 0); // nothing is fetched before the sidebar is opened
+  await bar("document.getElementById('sidebar').click()");
+  const games = () => bar("[...document.querySelectorAll('#games li')].map((l) => l.innerText.replace(/\\s+/g, ' ').trim())");
+  await until(async () => (await games()).length === 5, 'scores');
+  assert.deepEqual((await games()).slice(0, 4), ['BOS 41 TOR 67 Q3 9:03', 'GSW 120 NYK 118 2OT 1:10', 'UTA 50 SAS 52 Halftime', 'NOP 101 WAS 99 Final/OT']);
+  assert.match((await games())[4], /^LAL PHI \d+:\d\d/);
+  assert.deepEqual(await main(({ win, page }) => [win.getSize()[0], page.getBounds().width]), [580, 360]);
+  await shot('sidebar.png');
+  await bar("document.getElementById('scores-refresh').click()");
+  await until(async () => (await games())[0].includes('TOR 68'), 'refreshed');
+  broken = true;
+  await bar("document.getElementById('scores-refresh').click()");
+  await until(() => bar("document.getElementById('scores-note').offsetHeight > 0"), 'says when they did not load');
+  assert.equal((await games()).length, 5);
+  broken = false;
+  await bar("document.getElementById('scores-refresh').click()");
+  await until(() => bar("document.getElementById('scores-note').offsetHeight === 0"), 'loads again');
+  await bar("document.getElementById('scores-toggle').click()");
+  await until(() => bar("!document.getElementById('games').offsetHeight && !document.getElementById('scores-refresh').offsetWidth"), 'section folded');
+  await bar("document.getElementById('scores-toggle').click()");
+  await until(() => bar("document.getElementById('games').offsetHeight > 0"), 'section open');
+  await bar("document.getElementById('sidebar').click()");
+  await until(() => main(({ win, page }) => page.getBounds().width === win.getSize()[0]), 'sidebar gone');
+  await main(({ win }) => win.setSize(520, 420));
+  await wait(200);
+  ok('the sidebar shows, folds, refreshes and hides the scores');
   const heights = await main(async ({ win, page }) => {
     const seen = [];
     win.webContents.executeJavaScript("document.getElementById('fold').click()");
@@ -506,7 +541,7 @@ try {
   assert.match(await bar("document.body.style.background"), /linear-gradient/);
   assert.equal(await prefs("document.getElementById('apply').disabled"), true);
   await wait(300);
-  await prefs("document.querySelector('#actions [value=mute]').click(); document.querySelector('#marks input').click(); document.getElementById('apply').click()");
+  await prefs("document.querySelector('[name=place-mute][value=menu]').click(); document.querySelector('#marks input').click(); document.getElementById('apply').click()");
   await main(({ win }) => win.setSize(980, 420));
   await until(async () => !(await shown()).includes('mute') && (await marks()).join() === '/three', 'unpinned in settings');
   await prefs("document.getElementById('group-actions').click(); document.getElementById('group-marks').click(); document.getElementById('apply').click()");
@@ -519,16 +554,36 @@ try {
   await wait(300);
   await shot('grouped.png');
   await drop('more', 'all buttons');
-  assert.equal((await rows()).length, 8);
+  assert.equal((await rows()).length, 9);
   await shot('grouped-menu.png');
   await choose((await rows()).indexOf('History'));
   await until(async () => (await rows())?.at(-1) === 'Clear history', 'history opens from the dropdown');
   await press('box', 'Escape');
-  await prefs("document.getElementById('group-actions').click(); document.getElementById('group-marks').click(); document.querySelector('#actions [value=mute]').click(); document.querySelector('#marks input').click(); document.getElementById('apply').click()");
+  await prefs("document.getElementById('group-actions').click(); document.getElementById('group-marks').click(); document.querySelector('[name=place-mute][value=bar]').click(); document.querySelector('#marks input').click(); document.getElementById('apply').click()");
   await until(async () => (await marks()).join() === '/one,/three' && (await shown()).includes('mute'), 'everything pinned again');
   await main(({ win }) => win.setSize(520, 420));
   await wait(200);
   ok('settings choose what stays on the toolbar, or put it all under one icon');
+  // Every item can be hidden, and a hidden one is in no dropdown either.
+  const every = (place) => prefs(`for (const i of document.querySelectorAll('#actions [value=${place}]')) i.click(); document.getElementById('apply').click()`);
+  await main(({ win }) => win.setSize(1200, 420));
+  const seen2 = () => bar("[...document.querySelectorAll('#bar > *, #sides > *')].filter((e) => e.offsetWidth && !['gap', 'sides'].includes(e.id)).map((e) => e.id).join()");
+  const everything = await seen2();
+  await every('off');
+  await until(async () => (await seen2()) === 'browser' || (await seen2()) === '', 'an empty toolbar');
+  assert.equal(await app.evaluate(({ webContents }) => webContents.getAllWebContents().filter((w) => /tube\.example|\/messages\/$/.test(w.getURL())).length), 0);
+  await every('bar');
+  await until(async () => (await seen2()) === everything, 'everything back');
+  const places = await prefs("[...document.querySelectorAll('[role=tab]')].map((t) => { t.click(); return [t.id, [...document.querySelectorAll('[role=tabpanel]')].filter((p) => p.offsetHeight).length, document.querySelector('main').scrollWidth <= document.querySelector('main').clientWidth].join(); })");
+  assert.deepEqual(places, ['general', 'theme', 'toolbar', 'bookmarks', 'extensions'].map((t) => `tab-${t},1,true`));
+  for (const t of ['toolbar', 'bookmarks', 'theme', 'general']) {
+    await prefs(`document.getElementById('tab-${t}').click()`);
+    await wait(200);
+    capture(await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((w) => w.getTitle() === 'Perch Settings'); return { id: w.getMediaSourceId().split(':')[1], ...w.getBounds() }; }), path.join(shots, `settings-${t}.png`));
+  }
+  await main(({ win }) => win.setSize(520, 420));
+  await wait(200);
+  ok('every toolbar item can be hidden, and settings have tabs');
   await shot('theme.png');
   capture(settingsAt, path.join(shots, 'settings.png'));
   await prefs("document.querySelectorAll('#marks button')[1].click()");

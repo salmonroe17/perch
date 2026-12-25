@@ -9,6 +9,7 @@ const chat = require('./chat');
 const extensions = require('./extensions');
 const history = require('./history');
 const popups = require('./popups');
+const scores = require('./scores');
 const sides = require('./sides');
 const { THEMES, themeOf } = require('./themes');
 
@@ -19,10 +20,12 @@ const home = () => state.home || 'https://www.google.com/';
 const TOGGLE = 'Alt+Shift+Space';
 const STRIP = 16; // height of the bar the window is dragged by
 const TOOLBAR = 36; // extra height when the toolbar is open
+const SIDEBAR = 220; // width; strip.html uses the same
 const SLIDE = 220; // milliseconds; strip.html uses the same
 const MAX_BOOKMARKS = 40;
 const MAX_PINNED = 3; // bookmarks on the toolbar itself; the rest are in its dropdown
-const ACTIONS = ['home', 'pin', 'mute', 'ads', 'popups', 'chat', 'history', 'incognito']; // buttons that can move into a dropdown
+const ACTIONS = ['home', 'pin', 'sidebar', 'mute', 'ads', 'popups', 'chat', 'history', 'incognito']; // buttons that can move into a dropdown
+const HIDEABLE = ['messenger', 'youtube', 'back', 'forward', 'url', ...ACTIONS, 'extensions', 'bookmarks', 'add', 'settings'];
 const BOX = { width: 584, height: 68 };
 const MENU = { width: 264, wide: 360, row: 34, around: 36, most: 12 }; // sizes from box.html
 const file = (name) => path.join(__dirname, name);
@@ -208,7 +211,7 @@ function watchTitle(wc, isNew) {
 }
 // Once signed in, one window keeps Messenger loaded, or no message would be noticed.
 async function listenForMessages() {
-  if ([...shells].some((s) => s.sides.messenger) || !(await sides.messenger.signedIn(session.defaultSession.cookies))) return;
+  if (isHidden('messenger') || [...shells].some((s) => s.sides.messenger) || !(await sides.messenger.signedIn(session.defaultSession.cookies))) return;
   const shell = last;
   if (shell && !shell.win.isDestroyed() && ![...shells].some((s) => s.sides.messenger)) shell.sides.messenger = newSide(shell, sides.messenger);
 }
@@ -258,12 +261,38 @@ function newSide(shell, site) {
   return view;
 }
 
+// ---------- sidebar ----------
+
+const leastWidth = () => (state.sidebar ? 360 + SIDEBAR : 360);
+function setSidebar(on) {
+  state.sidebar = on;
+  for (const { win } of shells) {
+    win.setMinimumSize(leastWidth(), 160);
+    const b = win.getBounds();
+    if (b.width >= leastWidth() || isFilled(win)) continue;
+    const area = screen.getDisplayMatching(b).workArea;
+    win.setBounds({ ...b, width: leastWidth(), x: Math.max(area.x, Math.min(b.x, area.x + area.width - leastWidth())) });
+  }
+  change({});
+  keepScores();
+}
+// Asked for only while someone can see them.
+const drawAll = () => { for (const s of shells) s.draw(); };
+const scoresSeen = () => state.sidebar && state.scoresOpen !== false && [...shells].some(({ win }) => win.isVisible() && !win.isMinimized());
+let scoreTimer;
+function keepScores() {
+  if (!state.sidebar) { clearInterval(scoreTimer); scoreTimer = null; return; }
+  scoreTimer ||= setInterval(keepScores, 20000);
+  if (scoresSeen() && scores.due()) scores.load(drawAll);
+}
+
 // `ses` is the incognito session, for a private window.
 function openWindow(url, ses = null) {
   const bounds = savedBounds();
   if (last && !last.win.isDestroyed()) { bounds.x += 28; bounds.y += 28; }
+  bounds.width = Math.max(bounds.width, leastWidth());
   const win = new BrowserWindow({
-    ...bounds, minWidth: 360, minHeight: 160, show: false,
+    ...bounds, minWidth: leastWidth(), minHeight: 160, show: false,
     webPreferences: { preload: file('strip-preload.js'), sandbox: false } /* our own page; the preload needs a module */,
     ...KIND, frame: false, fullscreenable: false, title: 'Perch',
   });
@@ -277,15 +306,17 @@ function openWindow(url, ses = null) {
   const layout = (slide) => {
     const [w, h] = win.getContentSize();
     const top = shell.full ? 0 : STRIP + (state.toolbar !== false ? TOOLBAR : 0);
-    if (slide && top === shell.top) return;
+    const wide = w - (state.sidebar && !shell.full ? SIDEBAR : 0); // for the page
+    if (slide && top === shell.top && wide === shell.wide) return;
     clearTimeout(settle);
-    if (slide && !systemPreferences.getAnimationSettings().prefersReducedMotion) {
+    if (slide && top !== shell.top && !systemPreferences.getAnimationSettings().prefersReducedMotion) {
       const height = h - Math.min(top, shell.top);
-      front(shell).setBounds({ x: 0, y: shell.top, width: w, height });
-      front(shell).setBounds({ x: 0, y: top, width: w, height }, { animate: { duration: SLIDE, easing: 'ease-in-out' } });
+      front(shell).setBounds({ x: 0, y: shell.top, width: wide, height });
+      front(shell).setBounds({ x: 0, y: top, width: wide, height }, { animate: { duration: SLIDE, easing: 'ease-in-out' } });
       settle = setTimeout(() => { if (!win.isDestroyed()) layout(); }, SLIDE + 20);
-    } else front(shell).setBounds({ x: 0, y: top, width: w, height: h - top });
+    } else front(shell).setBounds({ x: 0, y: top, width: wide, height: h - top });
     shell.top = top;
+    shell.wide = wide;
     if (shell.menu) {
       const width = Math.min(shell.menu.wide ? MENU.wide : MENU.width, w), height = Math.min(Math.min(shell.menu.items.length, MENU.most) * MENU.row + MENU.around, h - top);
       return shell.box.setBounds({ x: Math.round(Math.max(0, Math.min(shell.menu.center - width / 2, w - width))), y: top, width, height });
@@ -306,7 +337,7 @@ function openWindow(url, ses = null) {
   shell.draw = () => {
     if (win.isDestroyed()) return;
     win.webContents.send('draw', {
-      open: state.toolbar !== false, ads: state.blockAds !== false, muted, chatOff: chatOff(shell), onTop: onTop(), filled: isFilled(win), ...toolbarChoices(), theme: themeOf(state.theme)?.css || null, popupsBlocked: popupsBlocked(), tab: shell.page.webContents.id, side: shell.side, unread: unread.size > 0, extensions: shell.private || shell.side !== 'browser' ? 0 : extensions.list().length, incognito: !!shell.private, dark: shell.dark,
+      open: state.toolbar !== false, ads: state.blockAds !== false, muted, chatOff: chatOff(shell), onTop: onTop(), filled: isFilled(win), ...toolbarChoices(), theme: themeOf(state.theme)?.css || null, popupsBlocked: popupsBlocked(), tab: shell.page.webContents.id, side: shell.side, unread: unread.size > 0, sidebarOn: !!state.sidebar, sidebar: !!state.sidebar && !shell.full, scoresOpen: state.scoresOpen !== false, scores: scores.now, extensions: shell.private || shell.side !== 'browser' || isHidden('extensions') ? 0 : extensions.list().length, incognito: !!shell.private, dark: shell.dark,
       address: addressOf(shell.page.webContents),
       canBack: front(shell).webContents.navigationHistory.canGoBack(), canForward: front(shell).webContents.navigationHistory.canGoForward(),
       marks: drawnMarks(), canAdd: bookmarks().length < MAX_BOOKMARKS,
@@ -318,7 +349,11 @@ function openWindow(url, ses = null) {
   paint();
   nativeTheme.on('updated', paint);
   win.on('resize', () => { layout(); remember(shell); });
-  for (const e of ['maximize', 'unmaximize']) win.on(e, () => { layout(); shell.draw(); });
+  for (const e of ['maximize', 'unmaximize']) win.on(e, () => {
+    layout();
+    shell.draw();
+    setTimeout(() => { if (!win.isDestroyed()) layout(); }, 200); // Windows settles on the size a little later
+  });
   win.on('move', () => { shell.tip?.hide(); remember(shell); });
   win.on('focus', () => {
     last = shell;
@@ -389,7 +424,7 @@ async function boxOf(shell) {
 }
 async function openBox(shell, mode) {
   if (!shell) return;
-  if (mode === 'address' && state.toolbar !== false && !shell.full) {
+  if (mode === 'address' && !isHidden('url') && state.toolbar !== false && !shell.full) {
     closeBox(shell);
     shell.win.webContents.focus();
     shell.win.webContents.send('type');
@@ -448,7 +483,9 @@ const bookmarks = () => (Array.isArray(state.bookmarks) ? state.bookmarks : []).
 const pinnedMarks = () => bookmarks().filter((b) => b.pinned !== false).slice(0, MAX_PINNED);
 const drawnMarks = () => bookmarks().map((b) => ({ url: b.url, title: b.title, icon: b.icon, pinned: pinnedMarks().includes(b) }));
 const unpinned = () => ACTIONS.filter((id) => Array.isArray(state.unpinned) && state.unpinned.includes(id));
-const toolbarChoices = () => ({ unpinned: unpinned(), groupActions: !!state.groupActions, groupMarks: state.groupMarks !== false, windowButtons: state.windowButtons !== false });
+const hidden = () => HIDEABLE.filter((id) => Array.isArray(state.hidden) && state.hidden.includes(id));
+const isHidden = (id) => hidden().includes(id);
+const toolbarChoices = () => ({ unpinned: unpinned(), hidden: hidden(), groupActions: !!state.groupActions, groupMarks: state.groupMarks !== false, windowButtons: state.windowButtons !== false });
 const redraw = () => { for (const s of shells) { s.layout(true); s.draw(); } drawSettings(); };
 function change(values) {
   Object.assign(state, values);
@@ -528,6 +565,9 @@ strip('close', (shell) => {
   shell.win.once('closed', () => { if (!shells.size) app.quit(); });
   shell.win.close();
 });
+strip('sidebar', () => setSidebar(!state.sidebar));
+strip('scores-open', () => { change({ scoresOpen: state.scoresOpen === false }); keepScores(); });
+strip('scores-refresh', () => scores.load(drawAll));
 strip('minimize', (shell) => shell.win.minimize());
 strip('fill', fill);
 strip('side', show);
@@ -622,8 +662,18 @@ ipcMain.handle('apply-settings', (e, v) => {
   const url = toSite(String(v.home));
   if (!url) return null;
   change({ home: url, start: v.start === 'home' ? 'home' : 'last', theme: themeOf(v.theme)?.id || 'site',
-    unpinned: ACTIONS.filter((id) => v.unpinned?.includes(id)), groupActions: !!v.groupActions, groupMarks: v.groupMarks !== false, windowButtons: v.windowButtons !== false,
+    unpinned: ACTIONS.filter((id) => v.unpinned?.includes(id)), hidden: HIDEABLE.filter((id) => v.hidden?.includes(id)), groupActions: !!v.groupActions, groupMarks: v.groupMarks !== false, windowButtons: v.windowButtons !== false,
     bookmarks: bookmarks().map((b) => Object.assign(b, { pinned: !!v.pinnedMarks?.includes(b.url) })) });
+  // A hidden side is closed, not just out of sight.
+  for (const s of shells) for (const id of Object.keys(s.sides)) if (isHidden(id)) {
+    if (s.side === id) show(s, 'browser');
+    const view = s.sides[id];
+    delete s.sides[id];
+    s.win.contentView.removeChildView(view);
+    view.webContents.close();
+  }
+  if (state.sidebar && isHidden('sidebar')) setSidebar(false);
+  listenForMessages().catch(console.error);
   for (const s of shells) s.paint();
   return url;
 });
@@ -840,6 +890,7 @@ app.whenReady().then(async () => {
     popup.browserWindow.once('closed', () => { popupUsed = Date.now(); });
   });
   if (!last) openWindow();
+  keepScores();
   setTimeout(() => listenForMessages().catch(console.error), 4000); // after the page has had its start
   // Extensions a new copy comes with. One that fails (no internet, say) stays on
   // the list and is tried again at the next launch.

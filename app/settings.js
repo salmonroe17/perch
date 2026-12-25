@@ -1,15 +1,43 @@
 const $ = (id) => document.getElementById(id);
 const HINT = `New windows open here. ${navigator.platform.startsWith('Win') ? 'Ctrl+Shift' : 'Shift+Cmd'}+H goes home.`;
-const ACTIONS = [['home', 'Home', 'house'], ['pin', 'Float above everything', 'push-pin-fill'], ['mute', 'Mute other apps', 'headphones'],
-  ['ads', 'Ad blocker', 'shield-check'], ['popups', 'Pop-up blocker', 'prohibit'], ['chat', 'Hide chat', 'chat-circle'],
-  ['history', 'History', 'clock-counter-clockwise'], ['incognito', 'Incognito', 'detective']];
-$('actions').replaceChildren(...ACTIONS.map(([id, name, icon]) => {
+// What the toolbar can hold, in its order. The ones marked true can also go in its dropdown.
+const ITEMS = [['messenger', 'Messenger', 'messenger-logo'], ['youtube', 'YouTube', 'youtube-logo'], ['back', 'Back', 'arrow-left'], ['forward', 'Forward', 'arrow-right'],
+  ['home', 'Home', 'house', true], ['url', 'Address', 'globe'], ['pin', 'Float on top', 'push-pin-fill', true], ['sidebar', 'Sidebar', 'sidebar-simple', true], ['mute', 'Mute other apps', 'headphones', true],
+  ['ads', 'Ad blocker', 'shield-check', true], ['popups', 'Pop-up blocker', 'prohibit', true], ['chat', 'Hide chat', 'chat-circle', true],
+  ['history', 'History', 'clock-counter-clockwise', true], ['incognito', 'Incognito', 'detective', true], ['extensions', 'Extensions', 'puzzle-piece'],
+  ['bookmarks', 'Bookmarks', 'bookmarks-simple'], ['add', 'Add bookmark', 'plus'], ['settings', 'Settings', 'gear-six']];
+const PLACES = [['bar', 'Toolbar'], ['menu', 'Dropdown'], ['off', 'Hidden']];
+$('actions').replaceChildren(...ITEMS.map(([id, name, icon, menu]) => {
   const row = $('action').content.cloneNode(true).firstElementChild;
-  row.querySelector('input').value = id;
+  row.setAttribute('aria-label', name);
   row.querySelector('use').setAttribute('href', '#' + icon);
   row.querySelector('span').textContent = name;
+  row.querySelector('.places').append(...PLACES.filter(([place]) => menu || place !== 'menu').map(([place, text]) => {
+    const label = document.createElement('label');
+    label.append(Object.assign(document.createElement('input'), { type: 'radio', name: 'place-' + id, value: place }), text);
+    return label;
+  }));
   return row;
 }));
+const placed = (place) => ITEMS.map(([id]) => id).filter((id) => picked('place-' + id) === place);
+
+const tabs = [...document.querySelectorAll('[role=tab]')];
+function openTab(tab, focus) {
+  for (const t of tabs) {
+    t.setAttribute('aria-selected', t === tab);
+    t.tabIndex = t === tab ? 0 : -1;
+    $(t.getAttribute('aria-controls')).hidden = t !== tab;
+  }
+  if (focus) tab.focus();
+}
+for (const [i, tab] of tabs.entries()) {
+  tab.onclick = () => openTab(tab);
+  tab.onkeydown = (e) => {
+    const by = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (by) openTab(tabs[(i + by + tabs.length) % tabs.length], true);
+  };
+}
+openTab(tabs[0]);
 let saved = { home: '', start: 'last', theme: 'site' };
 let maxPinned = 3;
 let themes = [];
@@ -20,7 +48,7 @@ perch.onDraw((d) => {
   const untouched = !drawn || !changed();
   const wanted = untouched ? null : current().pinnedMarks;
   maxPinned = d.maxPinned;
-  saved = { home: d.home, start: d.start, theme: d.theme, unpinned: d.unpinned, groupActions: d.groupActions, groupMarks: d.groupMarks, windowButtons: d.windowButtons,
+  saved = { home: d.home, start: d.start, theme: d.theme, unpinned: ITEMS.map(([id]) => id).filter((id) => d.unpinned.includes(id) && !d.hidden.includes(id)), hidden: ITEMS.map(([id]) => id).filter((id) => d.hidden.includes(id)), groupActions: d.groupActions, groupMarks: d.groupMarks, windowButtons: d.windowButtons,
     pinnedMarks: d.marks.filter((m) => m.pinned).map((m) => m.url) };
   drawMarks(d.marks, wanted || saved.pinnedMarks);
   if (!drawn) drawThemes(d.themes);
@@ -74,25 +102,23 @@ function drawThemes(list) {
 }
 const picked = (name) => document.querySelector(`[name=${name}]:checked`)?.value;
 const boxes = (list, on) => [...document.querySelectorAll(`#${list} input`)].filter((b) => b.checked === on).map((b) => b.value);
-const current = () => ({ home: $('home').value, start: picked('start'), theme: picked('theme'), unpinned: boxes('actions', false),
+const current = () => ({ home: $('home').value, start: picked('start'), theme: picked('theme'), unpinned: placed('menu'), hidden: placed('off'),
   groupActions: $('group-actions').checked, groupMarks: $('group-marks').checked, windowButtons: $('window-buttons').checked, pinnedMarks: boxes('marks', true) });
 const changed = () => Object.entries(current()).some(([k, v]) => String(v) !== String(saved[k]));
 function fill() {
   $('home').value = saved.home;
   document.querySelector(`[name=start][value=${saved.start}]`).checked = true;
   document.querySelector(`[name=theme][value=${saved.theme}]`).checked = true;
-  for (const b of document.querySelectorAll('#actions input')) b.checked = !saved.unpinned.includes(b.value);
+  for (const [id] of ITEMS) document.querySelector(`[name=place-${id}][value=${saved.hidden.includes(id) ? 'off' : saved.unpinned.includes(id) ? 'menu' : 'bar'}]`).checked = true;
   for (const b of document.querySelectorAll('#marks input')) b.checked = saved.pinnedMarks.includes(b.value);
   $('group-actions').checked = saved.groupActions;
   $('group-marks').checked = saved.groupMarks;
   $('window-buttons').checked = saved.windowButtons;
 }
 function update() {
-  for (const list of ['actions', 'marks']) {
-    const grouped = $('group-' + list).checked, full = list === 'marks' && boxes(list, true).length >= maxPinned;
-    $(list).classList.toggle('off', grouped);
-    for (const b of document.querySelectorAll(`#${list} input`)) b.disabled = grouped || (full && !b.checked);
-  }
+  const grouped = $('group-marks').checked, full = boxes('marks', true).length >= maxPinned;
+  $('marks').classList.toggle('off', grouped);
+  for (const b of document.querySelectorAll('#marks input')) b.disabled = grouped || (full && !b.checked);
   $('apply').disabled = !changed();
   $('theme-name').textContent = themes.find((t) => t.id === picked('theme'))?.name || '';
 }
@@ -100,6 +126,7 @@ async function apply() {
   if (!changed()) return;
   const home = await perch.apply(current());
   if (!home) {
+    openTab(tabs[0]);
     $('home').focus();
     return note('That isn\u2019t a web address. Try something like nba.com', true);
   }
