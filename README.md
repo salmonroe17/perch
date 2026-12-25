@@ -46,7 +46,7 @@ On a Mac, run `./build.sh`, which puts Perch in `~/Applications`. On Windows, ru
 
 ## First launch
 
-Perch starts with a home page, three bookmarks, and the uBlock Origin Lite and
+Perch starts with a home page, four bookmarks, and the uBlock Origin Lite and
 Bitwarden extensions, which it downloads from the Chrome Web Store. Change or remove any of
 them in Settings. To give your own copies a different start, edit
 [`app/defaults.json`](app/defaults.json) before building.
