@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { toUrl, toSite } = require('./address');
 const adblock = require('./adblock');
+const appicon = require('./appicon');
 const mute = require('./mute');
 const chat = require('./chat');
 const downloads = require('./downloads');
@@ -119,7 +120,7 @@ function newPage(shell) {
   const hidden = !!shell.private; // fixed now: the window can switch before this page is gone
   win.contentView.addChildView(page);
   if (shell.box) win.contentView.addChildView(shell.box); // back on top
-  if (!shell.private) extensions.addTab(wc, win);
+  if (!shell.private) selectFront(shell, wc);
   wc.on('did-change-theme-color', (_e, color) => { shell.theme = color; shell.paint(); });
   wc.on('page-favicon-updated', (_e, urls) => {
     shell.icon = urls[0];
@@ -187,6 +188,16 @@ function switchIncognito(shell) {
 // ---------- Messenger and YouTube, beside the web page ----------
 
 const front = (shell) => (shell && (shell.sides[shell.side] || shell.page));
+// Extensions act on whichever page shows, but never on an incognito one.
+const seenByExtensions = (shell) => !shell.private || shell.side !== 'browser';
+let telling = false; // Perch is telling the extensions, not the other way round
+function selectFront(shell, added) {
+  telling = true;
+  try {
+    if (added) extensions.addTab(added, shell.win); // this also selects it, so the one on show is selected again
+    if (seenByExtensions(shell)) extensions.selectTab(front(shell).webContents);
+  } finally { telling = false; }
+}
 const pagesOf = (shell) => [shell.page, ...Object.values(shell.sides)].map((v) => v.webContents);
 function show(shell, side) {
   if (!shell || shell.side === side || (side !== 'browser' && !Object.hasOwn(sides, side))) return;
@@ -197,6 +208,7 @@ function show(shell, side) {
   shell.side = side;
   shell.layout();
   front(shell).setVisible(true);
+  selectFront(shell);
   shell.draw();
   front(shell).webContents.focus();
 }
@@ -231,6 +243,7 @@ function newSide(shell, site) {
   shell.win.contentView.addChildView(view);
   if (shell.box) shell.win.contentView.addChildView(shell.box); // back on top
   wirePage(wc, shell.win);
+  selectFront(shell, wc);
   if (site.isNew) watchTitle(wc, site.isNew);
   const is = (test, url) => { const u = sides.parse(url); return !!u && !!test?.(u); };
   const leave = (url) => {
@@ -302,7 +315,7 @@ function openWindow(url, ses = null) {
   const win = new BrowserWindow({
     ...bounds, minWidth: leastWidth(), minHeight: 160, show: false,
     webPreferences: { preload: file('strip-preload.js'), sandbox: false } /* our own page; the preload needs a module */,
-    ...KIND, frame: false, fullscreenable: false, title: 'Perch',
+    ...KIND, ...appicon.options(), frame: false, fullscreenable: false, title: 'Perch',
   });
   float(win);
   const shell = { win, page: null, sides: {}, side: 'browser', private: ses, box: null, menu: null, full: false, top: null, theme: null, icon: null };
@@ -345,7 +358,7 @@ function openWindow(url, ses = null) {
   shell.draw = () => {
     if (win.isDestroyed()) return;
     win.webContents.send('draw', {
-      open: state.toolbar !== false, ads: state.blockAds !== false, muted, chatOff: chatOff(shell), onTop: onTop(), filled: isFilled(win), ...toolbarChoices(), theme: themeOf(state.theme)?.css || null, popupsBlocked: popupsBlocked(), tab: shell.page.webContents.id, side: shell.side, unread: unread.size > 0, sidebarOn: !!state.sidebar, sidebar: !!state.sidebar && !shell.full, scoresOpen: state.scoresOpen !== false, scores: scores.now, extensions: shell.private || shell.side !== 'browser' || isHidden('extensions') ? 0 : extensions.list().length, incognito: !!shell.private, dark: shell.dark,
+      open: state.toolbar !== false, ads: state.blockAds !== false, muted, chatOff: chatOff(shell), onTop: onTop(), filled: isFilled(win), ...toolbarChoices(), theme: themeOf(state.theme)?.css || null, popupsBlocked: popupsBlocked(), tab: front(shell).webContents.id, side: shell.side, unread: unread.size > 0, sidebarOn: !!state.sidebar, sidebar: !!state.sidebar && !shell.full, scoresOpen: state.scoresOpen !== false, scores: scores.now, extensions: !seenByExtensions(shell) || isHidden('extensions') ? 0 : extensions.list().length, incognito: !!shell.private, dark: shell.dark,
       address: addressOf(shell.page.webContents),
       canBack: front(shell).webContents.navigationHistory.canGoBack(), canForward: front(shell).webContents.navigationHistory.canGoForward(),
       marks: drawnMarks(), canAdd: bookmarks().length < MAX_BOOKMARKS,
@@ -365,7 +378,7 @@ function openWindow(url, ses = null) {
   win.on('move', () => { shell.tip?.hide(); remember(shell); });
   win.on('focus', () => {
     last = shell;
-    if (!shell.private) extensions.selectTab(shell.page.webContents);
+    selectFront(shell);
     (shell.box?.getVisible() ? shell.box : front(shell)).webContents.focus();
   });
   win.on('closed', () => {
@@ -639,6 +652,7 @@ strip('add', async (shell) => {
 strip('visit', (shell, i) => {
   const mark = bookmarks()[i];
   if (!mark) return;
+  show(shell, 'browser');
   shell.page.webContents.loadURL(mark.url).catch(() => {});
   shell.page.webContents.focus();
 });
@@ -652,13 +666,13 @@ strip('mark-menu', (shell, i) => {
 
 let settings = null;
 function drawSettings() {
-  settings?.webContents.send('draw', { home: home(), start: state.start === 'home' ? 'home' : 'last', theme: themeOf(state.theme)?.id || 'site', themes: THEMES, ...toolbarChoices(), maxPinned: MAX_PINNED, marks: drawnMarks(), extensions: extensions.list() });
+  settings?.webContents.send('draw', { home: home(), start: state.start === 'home' ? 'home' : 'last', theme: themeOf(state.theme)?.id || 'site', themes: THEMES, icon: appicon.idOf(state.icon), icons: appicon.list(), ...toolbarChoices(), maxPinned: MAX_PINNED, marks: drawnMarks(), extensions: extensions.list() });
 }
 function openSettings() {
   if (settings) return settings.show();
   settings = new BrowserWindow({
     width: 440, height: 660, minWidth: 360, minHeight: 320, minimizable: false, maximizable: false, fullscreenable: false, show: false,
-    ...KIND, title: 'Perch Settings', webPreferences: { preload: file('settings-preload.js') },
+    ...KIND, ...appicon.options(), title: 'Perch Settings', webPreferences: { preload: file('settings-preload.js') },
   });
   float(settings);
   wireKeys(settings.webContents, settings);
@@ -672,9 +686,10 @@ ipcMain.handle('apply-settings', (e, v) => {
   if (!fromSettings(e)) return null;
   const url = toSite(String(v.home));
   if (!url) return null;
-  change({ home: url, start: v.start === 'home' ? 'home' : 'last', theme: themeOf(v.theme)?.id || 'site',
+  change({ home: url, start: v.start === 'home' ? 'home' : 'last', theme: themeOf(v.theme)?.id || 'site', icon: appicon.idOf(v.icon),
     unpinned: ACTIONS.filter((id) => v.unpinned?.includes(id)), hidden: HIDEABLE.filter((id) => v.hidden?.includes(id)), groupActions: !!v.groupActions, groupMarks: v.groupMarks !== false, windowButtons: v.windowButtons !== false,
     bookmarks: bookmarks().map((b) => Object.assign(b, { pinned: !!v.pinnedMarks?.includes(b.url) })) });
+  appicon.use(state.icon, BrowserWindow.getAllWindows());
   // A hidden side is closed, not just out of sight.
   for (const s of shells) for (const id of Object.keys(s.sides)) if (isHidden(id)) {
     if (s.side === id) show(s, 'browser');
@@ -809,7 +824,7 @@ function wirePage(wc, win) {
       { label: 'Back', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() },
       { label: 'Forward', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() },
       { label: 'Reload', click: () => wc.reload() });
-    const added = shellOf(win)?.private ? [] : extensions.menuItems(wc, p);
+    const added = shellOf(win)?.private && isPrivate(shellOf(win), wc) ? [] : extensions.menuItems(wc, p);
     if (added.length) m.push({ type: 'separator' }, ...added);
     m.push({ type: 'separator' }, { label: 'Inspect', click: () => wc.inspectElement(p.x, p.y) });
     Menu.buildFromTemplate(m).popup({ window: win });
@@ -870,6 +885,7 @@ app.on('window-all-closed', () => { if (!MAC) app.quit(); }); // a Mac app stays
 app.on('before-quit', () => { if (last) remember(last); writeState(); history.flush(); });
 app.whenReady().then(async () => {
   readState();
+  appicon.use(state.icon, []);
   buildMenu();
   wirePermissions(session.defaultSession);
   downloads.watch(session.defaultSession);
@@ -887,7 +903,12 @@ app.whenReady().then(async () => {
     // are blocked it uses this window if asked for from the extension's own
     // pop-up (its settings, say), and is ignored otherwise (welcome pages).
     createTab: async (d) => { const s = extensionPage(d.url); return [s.page.webContents, s.win]; },
-    selectTab: (wc) => shellWith(wc)?.win.show(),
+    selectTab: (wc) => {
+      const shell = !telling && [...shells].find((s) => pagesOf(s).includes(wc));
+      if (!shell) return;
+      show(shell, Object.keys(shell.sides).find((id) => shell.sides[id].webContents === wc) || 'browser');
+      shell.win.show();
+    },
     removeTab: (wc) => shellWith(wc)?.win.close(),
     createWindow: async (d) => extensionPage([d.url].flat()[0]).win,
     removeWindow: (win) => { if (!win.isDestroyed() && shellOf(win)) win.close(); },

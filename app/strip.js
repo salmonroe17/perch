@@ -20,6 +20,7 @@ function fold(open) {
   bar.classList.toggle('shut', !open);
 }
 // Beside another site, only the buttons that mean something there are shown.
+// Bookmarks and extensions always are.
 const SIDES = { messenger: ['pin', 'sidebar', 'mute'], youtube: ['pin', 'sidebar', 'mute', 'ads', 'chat'] };
 // The buttons a person can move into the dropdown.
 const ACTIONS = ['home', 'pin', 'sidebar', 'mute', 'ads', 'popups', 'chat', 'history', 'incognito'];
@@ -46,19 +47,19 @@ function menuItems(kind) {
 }
 // Whatever isn't pinned goes in a dropdown, and so does what doesn't fit.
 let shownMarks = new Set();
-const canAdd = (d) => d.canAdd && !d.hidden.includes('add');
+const canAdd = (d) => d.canAdd && d.side === 'browser' && !d.hidden.includes('add');
 function arrange() {
   const d = drawn;
   const all = actionsHere(d), aside = d.side !== 'browser';
   const shows = (id) => !d.hidden.includes(id);
   const acts = d.groupActions ? [] : all.filter((id) => !d.unpinned.includes(id));
-  const marks = aside || d.groupMarks || !shows('bookmarks') ? [] : d.marks.flatMap((m, i) => (m.pinned ? [i] : []));
+  const marks = d.groupMarks || !shows('bookmarks') ? [] : d.marks.flatMap((m, i) => (m.pinned ? [i] : []));
   const more = () => (d.groupActions ? all.length > 0 || !!d.extensions : acts.length < all.length);
-  const moreMarks = () => !aside && shows('bookmarks') && (marks.length < d.marks.length || (d.groupMarks && canAdd(d)));
+  const moreMarks = () => shows('bookmarks') && (marks.length < d.marks.length || (d.groupMarks && canAdd(d)));
   const others = ['messenger', 'youtube'].filter(shows);
   const places = { back: d.side !== 'messenger' && shows('back'), forward: d.side !== 'messenger' && shows('forward'), url: !aside && shows('url'), settings: shows('settings') };
-  const add = () => !aside && canAdd(d) && !moreMarks();
-  const line = () => !aside && (marks.length > 0 || moreMarks() || add());
+  const add = () => canAdd(d) && !moreMarks();
+  const line = () => marks.length > 0 || moreMarks() || add();
   // Each button takes 32, the line 13, the address field 64, each side 28.
   const width = () => 20 + (others.length ? 34 + 28 * others.length : 0) + 64 * places.url + 13 * line()
     + 32 * (places.back + places.forward + places.settings + acts.length + marks.length + more() + moreMarks() + add() + (d.groupActions ? 0 : Math.min(d.extensions, 3)));

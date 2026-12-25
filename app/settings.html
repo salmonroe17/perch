@@ -28,7 +28,13 @@
   #store:hover { background: var(--line); }
   #themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 8px; }
   #themes label { height: 34px; border-radius: 8px; position: relative; box-shadow: inset 0 0 0 1px var(--line); }
-  #themes input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+  #icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px; }
+  #icons label { position: relative; height: 64px; justify-content: center; border-radius: 10px; }
+  #icons img { width: 56px; height: 56px; filter: drop-shadow(0 0 1px #0008); }
+  #icons label:hover { background: var(--fill); }
+  #icons label:has(:checked) { outline: 2px solid var(--ink); }
+  #icons label:has(:focus-visible) { outline: 2px solid #8a5cf0; }
+  #icons input, #themes input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
   #themes label:has(:checked) { outline: 2px solid var(--ink); outline-offset: 2px; }
   #themes label:has(:focus-visible) { outline: 2px solid #8a5cf0; outline-offset: 2px; }
   nav { display: flex; gap: 2px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
@@ -80,8 +86,14 @@
   </section>
 </div>
 <div role="tabpanel" id="theme" aria-labelledby="tab-theme" hidden>
-  <h2 id="theme-name"></h2>
-  <div id="themes" role="radiogroup" aria-label="Theme"></div>
+  <section>
+    <h2 id="theme-name"></h2>
+    <div id="themes" role="radiogroup" aria-label="Theme"></div>
+  </section>
+  <section>
+    <h2 id="icon-name"></h2>
+    <div id="icons" role="radiogroup" aria-label="App icon"></div>
+  </section>
 </div>
 <div role="tabpanel" id="toolbar" aria-labelledby="tab-toolbar" hidden>
   <label><input type="checkbox" id="group-actions"> Put all buttons under one icon</label>

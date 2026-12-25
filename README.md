@@ -15,7 +15,7 @@ including full-screen apps. Made for watching basketball while you do something 
 - Shows live NBA scores in a sidebar
 - History that marks NBA games, and an incognito mode that forgets everything when you leave it
 - Runs Chrome extensions, though not every one works fully
-- A toolbar that folds away, with themes and your choice of buttons and bookmarks
+- A toolbar that folds away, with themes, app icons and your choice of buttons and bookmarks
 
 <p>
   <img src="docs/images/messenger.png" width="48%" alt="Messenger in Perch, at Facebook's sign-in page">

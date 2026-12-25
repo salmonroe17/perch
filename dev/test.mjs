@@ -406,10 +406,14 @@ try {
   ok('full screen, minimize and back');
   const was = await url();
   const inMessenger = (code) => app.evaluate(({ webContents }, code) => { const w = webContents.getAllWebContents().find((x) => x.getURL().endsWith('/messages/')); return w ? w.executeJavaScript(code, true) : null; }, code);
+  const marksShown = () => bar("[document.querySelectorAll('#marks button').length, document.getElementById('more-marks').offsetWidth > 0].join()");
+  const marksThere = await marksShown();
+  assert.notEqual(marksThere, '0,false');
   await bar("document.getElementById('messenger').click()");
   await until(() => inMessenger("document.getElementById('talk')?.offsetWidth > 0 && !document.querySelector('[role=banner]').offsetWidth"), 'Messenger without the Facebook bar');
   await wait(300);
-  assert.equal(await shown(), 'pin,mute,sidebar,settings');
+  assert.equal((await shown()).replace('more-marks,', ''), 'pin,mute,sidebar,settings');
+  assert.equal(await marksShown(), marksThere); // the same bookmarks on every side
   assert.ok(await bar("document.getElementById('settings').getBoundingClientRect().right <= innerWidth - 4"));
   await shot('messenger.png');
   const dot = () => bar("getComputedStyle(document.getElementById('messenger'), '::after').width === '8px'");
@@ -436,7 +440,8 @@ try {
   await bar("document.getElementById('youtube').click()");
   await until(() => inTube("document.getElementById('live-chat')?.offsetWidth > 0"), 'YouTube');
   await wait(300);
-  assert.equal(await shown(), 'back,forward,pin,mute,ads,chat,sidebar,settings');
+  assert.equal((await shown()).replace('more-marks,', ''), 'back,forward,pin,mute,ads,chat,sidebar,settings');
+  assert.equal(await marksShown(), marksThere);
   await bar("document.getElementById('chat').click()");
   await until(() => inTube("document.getElementById('live-chat').offsetWidth === 0"), 'chat hidden there');
   await shot('youtube.png');
@@ -448,6 +453,14 @@ try {
   await inTube("document.getElementById('away').click()");
   await until(async () => (await url()).endsWith('/from-tube'), 'a link away opens on the browser side');
   assert.equal(await bar("document.getElementById('browser').getAttribute('aria-pressed')"), 'true');
+  // A bookmark pressed beside YouTube opens on the browser side.
+  if (Number(marksThere.split(',')[0])) {
+    await bar("document.getElementById('youtube').click()");
+    await wait(300);
+    await bar("document.querySelector('#marks button').click()");
+    await until(() => bar("document.getElementById('browser').getAttribute('aria-pressed') === 'true'"), 'a bookmark opens on the browser side');
+    await until(async () => !(await url()).endsWith('/from-tube'), 'the bookmark');
+  }
   await goTo(new URL(was).pathname);
   ok('Messenger and YouTube sit beside the browser, and their links away open in it');
   // A finished download is marked as coming from the internet.
@@ -613,6 +626,15 @@ try {
     await wait(200);
     capture(await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((w) => w.getTitle() === 'Perch Settings'); return { id: w.getMediaSourceId().split(':')[1], ...w.getBounds() }; }), path.join(shots, `settings-${t}.png`));
   }
+  // The app icon: black unless another is picked, and remembered.
+  const picture = () => app.evaluate(({ app }) => app.dock?.getBadge !== undefined && globalThis.dockIcon);
+  await app.evaluate(({ app }) => { if (app.dock) { const set = app.dock.setIcon.bind(app.dock); app.dock.setIcon = (i) => { globalThis.dockIcon = i.isEmpty() ? 'empty' : i.getSize().width; set(i); }; } });
+  assert.equal(await prefs("document.querySelector('[name=icon]:checked').value + document.querySelectorAll('#icons img').length"), 'black7');
+  assert.ok(await prefs("[...document.querySelectorAll('#icons img')].every((i) => i.naturalWidth > 0)"));
+  await prefs("document.querySelector('[name=icon][value=green]').click(); document.getElementById('apply').click()");
+  await until(async () => JSON.parse(fs.readFileSync(path.join(data, 'window.json'), 'utf8')).icon === 'green', 'the icon is saved');
+  if (!WIN) assert.equal(await picture(), 512);
+  await prefs("document.querySelector('[name=icon][value=black]').click(); document.getElementById('apply').click()");
   await main(({ win }) => win.setSize(520, 420));
   await wait(200);
   ok('every toolbar item can be hidden, and settings have tabs');
@@ -652,6 +674,22 @@ try {
   const popup = (fn) => app.evaluate(({ BrowserWindow }, src) => { const w = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('/popup.html')); return w && (0, eval)('(' + src + ')')(w); }, fn.toString());
   await until(() => popup((w) => w.isVisible() && w.webContents.executeJavaScript("document.getElementById('tab').textContent.endsWith('/ext')")), 'popup that knows the page');
   assert.ok(await popup((w) => w.isAlwaysOnTop()));
+  // Beside Messenger and YouTube the button stays, and acts on what shows there.
+  await popup((w) => w.close());
+  const popupKnows = async (side, end) => {
+    await bar(`document.getElementById('${side}').click()`);
+    await until(() => bar("document.getElementById('extensions').offsetWidth > 0 && !!document.getElementById('extensions').shadowRoot.querySelector('.action')"), 'toolbar button beside ' + side);
+    await wait(500);
+    await shot(`extension-${side}.png`);
+    await bar("document.getElementById('extensions').shadowRoot.querySelector('.action').click()");
+    await until(() => app.evaluate(({ BrowserWindow }, end) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('/popup.html'))?.webContents.executeJavaScript(`document.getElementById('tab').textContent.includes(${JSON.stringify(end)})`), end), 'the pop-up knows ' + end);
+    await popup((w) => w.close());
+    await wait(500);
+  };
+  await popupKnows('messenger', '/messages/');
+  await popupKnows('youtube', 'tube.example');
+  await popupKnows('browser', '/ext');
+  ok('extensions work beside Messenger and YouTube too');
   const openTab = (u) => app.evaluate(async ({ BrowserWindow }, [id, u]) => {
     const w = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('/popup.html')) || new BrowserWindow({ show: false });
     if (!w.webContents.getURL()) await w.loadURL(`chrome-extension://${id}/popup.html`);
