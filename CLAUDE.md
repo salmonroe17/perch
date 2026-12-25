@@ -1,6 +1,6 @@
 # Perch
 
-A Mac app: a bare browser window that floats above everything, including
+A Mac and Windows app: a bare browser window that floats above everything, including
 full-screen apps. No tabs, one collapsible toolbar. Mainly for watching
 basketball. Built on Electron, so it shares nothing with Google Chrome.
 
@@ -11,7 +11,7 @@ basketball. Built on Electron, so it shares nothing with Google Chrome.
 - `app/defaults.json` home page, bookmarks and extensions a new copy starts
   with. Read only on the very first launch.
 - `dev/` tests, the test extension and the icon script, not shipped.
-  `mute-others.swift` is the helper behind `app/mute.js`.
+  `mute-others.swift` and `MuteOthers.cs` are the helpers behind `app/mute.js`.
 - `~/Library/Caches/perch-build` dependencies and build output. Safe to delete.
 - `~/Applications/Perch.app` the installed app; its sign-ins, extensions and
   settings are in `~/Library/Application Support/Perch`.
@@ -24,6 +24,10 @@ a throwaway profile and show windows; leave the mouse alone. They need
 `playwright-core` in the npx cache, or `PLAYWRIGHT_CORE`.
 
 `node ~/Library/Caches/perch-build/dev/first-run.mjs` checks a brand-new copy.
+
+Windows: `build.ps1` does what `build.sh` does. There is no Windows PC here, so
+`.github/workflows/windows.yml` builds and tests it on GitHub at each push; look
+at the run's screenshots too.
 
 After each change: run the tests and look at the screenshots, quit Perch, then
 `./build.sh`. If window level or type changed, check over a full-screen app

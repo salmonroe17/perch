@@ -76,17 +76,18 @@ function savedBounds() {
 
 // ---------- windows ----------
 
+const onTop = () => state.onTop !== false;
 function float(win) {
   // Above every normal window, but below dialogs and macOS permission prompts.
-  win.setAlwaysOnTop(true, 'floating');
-  if (MAC) win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+  win.setAlwaysOnTop(onTop(), 'floating');
+  if (MAC) win.setVisibleOnAllWorkspaces(onTop(), { visibleOnFullScreen: true, skipTransformProcessType: true });
 }
 
 function openWindow(url) {
   const bounds = savedBounds();
   if (last && !last.win.isDestroyed()) { bounds.x += 28; bounds.y += 28; }
   const win = new BrowserWindow({
-    ...bounds, minWidth: 480, minHeight: 160, show: false,
+    ...bounds, minWidth: 512, minHeight: 160, show: false,
     webPreferences: { preload: file('strip-preload.js'), sandbox: false } /* our own page; the preload needs a module */,
     ...KIND, frame: false, fullscreenable: false, title: 'Perch',
   });
@@ -127,7 +128,7 @@ function openWindow(url) {
   shell.draw = () => {
     if (win.isDestroyed()) return;
     win.webContents.send('draw', {
-      open: state.toolbar !== false, ads: state.blockAds !== false, muted, chatOff: chatOff(shell), theme: themeOf(state.theme)?.css || null, popupsBlocked: popupsBlocked(), tab: page.webContents.id, extensions: extensions.list().length, dark: shell.dark,
+      open: state.toolbar !== false, ads: state.blockAds !== false, muted, chatOff: chatOff(shell), onTop: onTop(), theme: themeOf(state.theme)?.css || null, popupsBlocked: popupsBlocked(), tab: page.webContents.id, extensions: extensions.list().length, dark: shell.dark,
       address: addressOf(page.webContents),
       canBack: page.webContents.navigationHistory.canGoBack(), canForward: page.webContents.navigationHistory.canGoForward(),
       marks: drawnMarks(), canAdd: bookmarks().length < MAX_BOOKMARKS,
@@ -299,6 +300,10 @@ strip('chat', (shell) => {
   const off = !chatOff(shell);
   change({ chatOff: off ? [...chatSites(), host] : chatSites().filter((h) => h !== host) });
   for (const s of shells) if (hostOf(s) === host) chat.apply(s.page.webContents, off);
+});
+strip('pin', () => {
+  change({ onTop: !onTop() });
+  for (const win of BaseWindow.getAllWindows()) float(win);
 });
 strip('settings', () => openSettings());
 strip('tip', (shell, tip) => {
@@ -478,7 +483,7 @@ function wirePage(wc, win) {
     }
     // Real pop-ups (sign-in windows) must stay linked to the page that opened them.
     if (disposition === 'new-window') {
-      return { action: 'allow', overrideBrowserWindowOptions: { fullscreenable: false, alwaysOnTop: true, autoHideMenuBar: true } };
+      return { action: 'allow', overrideBrowserWindowOptions: { fullscreenable: false, alwaysOnTop: onTop(), autoHideMenuBar: true } };
     }
     if (/^https?:/.test(url)) {
       if (disposition === 'background-tab') openWindow(url);

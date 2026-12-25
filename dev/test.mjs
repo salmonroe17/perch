@@ -53,7 +53,7 @@ const server = http.createServer((q, r) => {
 }).listen(0, '127.0.0.1');
 await new Promise((r) => server.on('listening', r));
 const base = `http://127.0.0.1:${server.address().port}`;
-fs.writeFileSync(path.join(data, 'window.json'), JSON.stringify({ url: base + '/start', bounds: { x: 200, y: 200, width: 500, height: 420 } }));
+fs.writeFileSync(path.join(data, 'window.json'), JSON.stringify({ url: base + '/start', bounds: { x: 200, y: 200, width: 520, height: 420 } }));
 
 const launch = () => _electron.launch({ executablePath: require(path.join(root, 'node_modules/electron')), args: [root, '--host-resolver-rules=MAP site.example 127.0.0.1'], env: { ...process.env, PERCH_DATA: data } });
 let app = await launch();
@@ -75,7 +75,7 @@ const shot = async (name) => capture(await main(({ win }) => ({ id: win.getMedia
 try {
   await until(async () => (await url()) === base + '/start' && !(await main(({ wc }) => wc.isLoading())), 'first page');
   ok('opens the saved page');
-  assert.deepEqual(await main(({ win }) => win.getBounds()), { x: 200, y: 200, width: 500, height: 420 });
+  assert.deepEqual(await main(({ win }) => win.getBounds()), { x: 200, y: 200, width: 520, height: 420 });
   ok('opens at the saved size and place');
   assert.ok(await main(({ win }) => win.isAlwaysOnTop() && (process.platform === 'win32' || win.isVisibleOnAllWorkspaces())));
   const agent = await js('navigator.userAgent');
@@ -89,6 +89,17 @@ try {
   await shot('page.png');
 
   const bar = (code) => main(({ win }, c) => win.webContents.executeJavaScript(c), code);
+  const above = async () => isOnTop(await main(() => process.pid), await main(({ win }) => win.getBounds()), root);
+  await bar("document.getElementById('pin').click()");
+  await until(() => main(({ win }) => !win.isAlwaysOnTop()), 'floating off');
+  assert.equal(await bar("document.getElementById('pin').getAttribute('aria-pressed')"), 'false');
+  assert.equal(await above(), false);
+  await main(({ win }) => win.show());
+  await shot('unpinned.png');
+  await bar("document.getElementById('pin').click()");
+  await until(() => main(({ win }) => win.isAlwaysOnTop()), 'floating on');
+  assert.equal(await above(), true);
+  ok('the pin button turns floating off and on');
   const pageTop = () => main(({ page }) => page.getBounds().y);
   const barKey = (keyCode) => main(({ win }, k) => { for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: k }); }, keyCode);
   const field = () => bar("document.getElementById('url').value");
@@ -144,7 +155,7 @@ try {
   await js("document.getElementById('full').click()");
   await until(() => main(({ page }) => page.getBounds().y === 0), 'full screen');
   await wait(500);
-  assert.equal((await main(({ win }) => win.getBounds())).width, 500);
+  assert.equal((await main(({ win }) => win.getBounds())).width, 520);
   await js('document.exitFullscreen()');
   await until(() => main(({ page }) => page.getBounds().y === 52), 'leaving full screen');
   ok('full-screen content stays inside the window');
@@ -206,11 +217,11 @@ try {
   await until(async () => (await kinds()) === 'svg,svg,img', 'icon-only bookmarks');
   ok('three icon-only bookmarks fit, then the add button goes away');
   await shot('toolbar.png');
-  await main(({ win }) => win.setSize(480, 420));
+  await main(({ win }) => win.setSize(512, 420));
   await wait(300);
   assert.ok(await bar("document.documentElement.scrollWidth <= innerWidth && document.getElementById('marks').getBoundingClientRect().right <= innerWidth"));
   await shot('toolbar-narrow.png');
-  await main(({ win }) => win.setSize(500, 420));
+  await main(({ win }) => win.setSize(520, 420));
   await bar("document.querySelector('#marks button').click()");
   await until(async () => (await url()).endsWith('/one'), 'bookmark visit');
   ok('a bookmark opens its page');
@@ -363,6 +374,7 @@ try {
   ok('pages are not given permissions silently');
 
   await goTo('/blank');
+  await bar("document.getElementById('pin').click()");
   await main(({ win }) => win.setBounds({ x: 260, y: 240, width: 620, height: 460 }));
   await wait(300);
   await app.close();
@@ -370,7 +382,8 @@ try {
   await until(async () => (await url()).endsWith('/home'), 'home page at start');
   assert.deepEqual(await main(({ win }) => win.getBounds()), { x: 260, y: 240, width: 620, height: 460 });
   await until(async () => (await marks()).join() === '/one', 'bookmarks after restart');
-  ok('size, place, page and bookmarks survive a restart');
+  assert.equal(await main(({ win }) => win.isAlwaysOnTop()), false);
+  ok('size, place, page, bookmarks and the pin survive a restart');
 
   await main(({ wc }) => { wc.loadURL('http://127.0.0.1:1/').catch(() => {}); });
   await until(async () => (await url()).includes('error.html'), 'error page');
@@ -383,8 +396,11 @@ try {
     await wait(500);
     await shot('web.png');
   }
-  await press('page', 'w', ['meta']);
-  await until(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length === 0), 'closing');
+  let quit = false;
+  app.process().once('exit', () => { quit = true; });
+  await press('page', 'w', ['meta']).catch(() => {});
+  // On Windows closing the last window also quits Perch.
+  await until(async () => (WIN ? quit : app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length === 0)), 'closing');
   ok('Cmd+W closes the window');
 } finally {
   await app.close().catch(() => {});

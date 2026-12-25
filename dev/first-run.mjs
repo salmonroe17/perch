@@ -34,8 +34,8 @@ try {
   assert.deepEqual(saved().bookmarks, want.bookmarks);
   await until(() => bar("[...document.querySelectorAll('#marks img')].filter((i) => i.naturalWidth).length === " + want.bookmarks.length), 'bookmark icons');
   await until(() => bar("document.getElementById('extensions').shadowRoot.querySelectorAll('.action').length === " + want.extensions.length), 'extension buttons');
-  await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.setSize(480, w.getSize()[1]); });
-  await until(() => bar("innerWidth === 480"), 'narrowest window');
+  await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; w.setSize(512, w.getSize()[1]); });
+  await until(() => bar("innerWidth === 512"), 'narrowest window');
   assert.ok(await bar("document.getElementById('extensions').clientWidth >= 28 && document.getElementById('settings').getBoundingClientRect().right <= innerWidth"), 'buttons cut off');
   const page = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].contentView.children.find((v) => v.webContents).webContents.getURL());
   assert.ok(page.includes(new URL(want.home).hostname), page);

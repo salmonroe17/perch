@@ -37,6 +37,9 @@ perch.onDraw((d) => {
   $('chat').setAttribute('aria-pressed', d.chatOff);
   $('extensions').setAttribute('tab', d.tab);
   $('extensions').classList.toggle('none', !d.extensions);
+  icon($('pin'), d.onTop ? 'push-pin-fill' : 'push-pin-slash');
+  label($('pin'), d.onTop ? 'Floats above everything' : 'Acts like a normal window');
+  $('pin').setAttribute('aria-pressed', d.onTop);
   label($('popups'), d.popupsBlocked ? 'New tabs and windows are blocked' : 'New tabs and windows are allowed');
   $('popups').setAttribute('aria-pressed', d.popupsBlocked);
   // Sized to the bar, so a gradient isn't stretched down behind the page.
@@ -57,6 +60,7 @@ perch.onDraw((d) => {
 });
 $('fold').onclick = () => perch.send('fold');
 $('ads').onclick = () => perch.send('ads');
+$('pin').onclick = () => perch.send('pin');
 $('mute').onclick = () => perch.send('mute');
 $('popups').onclick = () => perch.send('popups');
 $('chat').onclick = () => perch.send('chat');

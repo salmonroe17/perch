@@ -6,7 +6,7 @@ contextBridge.exposeInMainWorld('perch', {
   onType: (fn) => ipcRenderer.on('type', () => fn()),
   send: (name, value) => {
     if (['fold', 'ads', 'add', 'visit', 'mark-menu', 'back', 'forward', 'type', 'leave',
-      'home', 'tip', 'mute', 'popups', 'chat', 'settings'].includes(name)) {
+      'home', 'tip', 'pin', 'mute', 'popups', 'chat', 'settings'].includes(name)) {
       ipcRenderer.send(name, value);
     }
   },
