@@ -32,6 +32,15 @@ assert.equal(toSite('my team'), null);
 assert.equal(toSite(''), null);
 ok('typed text becomes a URL or a search');
 
+const { gameIn } = require(path.join(root, 'app/nba.js'));
+for (const [text, want] of [['/watch/miami-heat-v-boston-celtics-401909098', 'MIA vs BOS'], ['San Antonio Spurs vs New York Knicks', 'SAS vs NYK'],
+  ['Philadelphia 76ers @ Los Angeles Lakers', 'PHI vs LAL'], ['LA Clippers at Portland Trail Blazers', 'LAC vs POR'], ['NBA: MIA vs BOS live', 'MIA vs BOS'],
+  ['/watch/oklahoma-city-thunder-v-minnesota-timberwolves-1', 'OKC vs MIN'], ['/nba/toronto-vs-utah', 'TOR vs UTA'], ['lakers-celtics', 'LAL vs BOS'],
+  ['/watch/bills-v-broncos-401873142', null], ['Boston vs Miami', null], ['The heat is on in Boston', null], ['NBA League Pass Live and VOD', null], ['', null]]) {
+  assert.equal(gameIn(text), want, text);
+}
+ok('NBA games are recognised in links and titles, and nothing else is');
+
 let icons = false, asked = 0, broken = false;
 const server = http.createServer((q, r) => {
   r.setHeader('content-type', 'text/html');
@@ -41,6 +50,7 @@ const server = http.createServer((q, r) => {
   const side = { '/flex': 'display:flex', '/grid': 'display:grid;grid-template-columns:300px 150px' }[q.url];
   if (side) return r.end(`<body style="margin:0"><div id=row style="${side}"><div style="width:300px"><iframe id=f src="/embed" allowfullscreen style="width:300px;height:169px;border:0"></iframe></div><div style="width:150px"><iframe src="/chat-room" width=150 height=169></iframe></div></div>`);
   // A chat service with no telling name, and a box called a player, as on StreamCorner.
+  if (q.url === '/heading') return r.end('<title>Free sports, NBA League Pass and more</title><body style="background:#eee"><script>setTimeout(() => { document.body.innerHTML = "<h1>San Antonio Spurs vs New York Knicks</h1>"; }, 600)</script>');
   if (q.url === '/named') return r.end('<body style="margin:0"><div style="display:flex"><iframe id=f src="/embed" allowfullscreen width=300 height=169></iframe><section id=player-chat style="width:150px">Live<iframe id=player-chat-content allowfullscreen src="/chat-room" width=150></iframe></section></div><div id=plain><iframe id=odd src="http://site.example:' + server.address().port + '/talk" width=300 height=150></iframe></div>');
   if (q.url === '/talk') return r.end('<script>setTimeout(() => { document.body.innerHTML = "<input placeholder=\'Type here to send a message\'>"; }, 900)</script>');
   if (q.url === '/messages/') return r.end('<title>Messenger</title><style>:root{--header-height:56px}</style><div role=banner>Facebook</div><h1 id=talk>Chats</h1><a id=out target=_blank href="/l.php?u=' + encodeURIComponent(base + '/from-messenger') + '">link</a><a id=feed href="/somebody">person</a>');
@@ -296,7 +306,14 @@ try {
   await until(() => bar('innerWidth === 980'), 'wide');
   ok('buttons that do not fit move into the dropdown, and work there');
 
+  await goTo('/heading');
+  await until(async () => fs.existsSync(path.join(data, 'history.json')) && fs.readFileSync(path.join(data, 'history.json'), 'utf8').includes('SAS vs NYK'), 'the game in a heading is saved');
+  await goTo('/watch/miami-heat-v-boston-celtics-401909098');
+  await goTo('/four');
+  await goTo('/five');
   await drop('history', 'history');
+  const pills = await main(({ box }) => box.webContents.executeJavaScript("[...menu.children].slice(0, 5).map((b) => b.querySelector('.pill')?.textContent || '')"));
+  assert.deepEqual(pills.slice(0, 4), ['', '', 'NBA - MIA vs BOS', 'NBA - SAS vs NYK']);
   let seen = await rows();
   assert.deepEqual(seen.slice(0, 2), ['/five', '/four']);
   assert.equal(seen.at(-1), 'Clear history');
@@ -305,7 +322,7 @@ try {
   await choose(1);
   await until(async () => (await url()).endsWith('/four'), 'history opens a page');
   assert.equal(await rows(), null);
-  ok('history lists pages once each, newest first, and opens them');
+  ok('history lists pages once each, newest first, marks NBA games, and opens them');
 
   await js("document.cookie = 'who=me; max-age=9999'");
   const incognito = () => bar("document.getElementById('incognito').getAttribute('aria-pressed')");

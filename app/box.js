@@ -9,6 +9,7 @@ function row(item) {
   text.textContent = b.title = item.label;
   if (item.image) b.append(Object.assign(new Image(), { src: item.image, alt: '' }));
   else b.insertAdjacentHTML('afterbegin', `<svg><use href="#${item.icon}"/></svg>`); // icon names come from strip.js only
+  if (item.pill) b.append(Object.assign(document.createElement('b'), { className: 'pill', textContent: item.pill }));
   b.append(text);
   if (item.sub) b.append(Object.assign(document.createElement('span'), { className: 'sub', textContent: item.sub }));
   b.classList.toggle('foot', !!item.foot);

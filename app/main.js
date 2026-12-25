@@ -27,7 +27,7 @@ const MAX_PINNED = 3; // bookmarks on the toolbar itself; the rest are in its dr
 const ACTIONS = ['home', 'pin', 'sidebar', 'mute', 'ads', 'popups', 'chat', 'history', 'incognito']; // buttons that can move into a dropdown
 const HIDEABLE = ['messenger', 'youtube', 'back', 'forward', 'url', ...ACTIONS, 'extensions', 'bookmarks', 'add', 'settings'];
 const BOX = { width: 584, height: 68 };
-const MENU = { width: 264, wide: 360, row: 34, around: 36, most: 12 }; // sizes from box.html
+const MENU = { width: 264, wide: 440, row: 34, around: 36, most: 12 }; // sizes from box.html
 const file = (name) => path.join(__dirname, name);
 
 if (process.env.PERCH_DATA) app.setPath('userData', process.env.PERCH_DATA); // tests
@@ -127,7 +127,7 @@ function newPage(shell) {
   });
   const arrived = (url, title) => {
     if (shell.page !== page) return; // the page being replaced
-    if (!hidden) history.add(url, title);
+    if (!hidden) { history.add(url, title); history.lookForGame(wc, url).catch(console.error); }
     remember(shell);
     shell.draw();
   };
@@ -543,7 +543,7 @@ strip('pin', () => {
 });
 function historyItems() {
   const items = history.all().slice(0, 100).map((p, i) => ({
-    id: 'history:' + i, label: p.title || p.url, sub: new URL(p.url).hostname.replace(/^www\./, ''), icon: 'globe',
+    id: 'history:' + i, label: p.title || p.url, pill: history.gameOf(p) && 'NBA - ' + history.gameOf(p), sub: new URL(p.url).hostname.replace(/^www\./, ''), icon: 'globe',
   }));
   return items.length ? [...items, { id: 'history-clear', label: 'Clear history', icon: 'trash', foot: true }]
     : [{ id: '', label: 'No pages yet', icon: 'clock-counter-clockwise', disabled: true }];
