@@ -16,7 +16,7 @@ if [[ "$1" == setup ]] || ! cmp -s package-lock.json node_modules/.perch-lock; t
   cp package-lock.json node_modules/.perch-lock
 fi
 [[ "$1" == setup ]] && exit
-if [[ ! -e app/mute-others || dev/mute-others.swift -nt app/mute-others ]]; then swiftc -O dev/mute-others.swift -o app/mute-others; fi
+if [[ ! -e app/mute-others || dev/mute-others.swift -nt app/mute-others ]]; then swiftc -O -target arm64-apple-macos14.2 dev/mute-others.swift -o app/mute-others; fi
 [[ "$1" == run ]] && exec npx electron .
 [[ "$1" == test ]] && exec node dev/test.mjs "${@:2}"
 rm -rf out
