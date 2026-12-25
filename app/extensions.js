@@ -49,6 +49,7 @@ function list() {
 
 module.exports = {
   STORE, start, list,
+  ids: () => session.defaultSession.extensions.getAllExtensions().map((e) => e.id),
   add: (id) => installExtension(id, { session: session.defaultSession }),
   remove: (id) => uninstallExtension(id, { session: session.defaultSession }),
   addTab: (wc, win) => api?.addTab(wc, win),

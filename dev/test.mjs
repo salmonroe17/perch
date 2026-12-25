@@ -676,6 +676,35 @@ try {
   assert.ok(await popup((w) => w.isAlwaysOnTop()));
   // Beside Messenger and YouTube the button stays, and acts on what shows there.
   await popup((w) => w.close());
+  // Settings place each extension on its own: hidden, in the dropdown, or on the bar.
+  const placeExt = async (where) => {
+    if (!(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((w) => w.getTitle() === 'Perch Settings')))) await bar("document.getElementById('settings').click()");
+    const run = (code) => app.evaluate(({ BrowserWindow }, code) => BrowserWindow.getAllWindows().find((w) => w.getTitle() === 'Perch Settings')?.webContents.executeJavaScript(code), code);
+    const radio = `document.querySelector('[name="place-ext:${extensionId}"][value=${where}]')`;
+    await until(() => run(`!!${radio}`), 'the extension in Settings');
+    await run(`document.getElementById('tab-toolbar').click(); ${radio}.click(); ${radio}.scrollIntoView({ block: 'center' }); document.getElementById('apply').click()`);
+    await wait(400);
+  };
+  const extSeen = () => bar("(() => { const h = document.getElementById('extensions'), b = h.shadowRoot.querySelector('.action'); return !!b?.offsetWidth && h.offsetWidth > 0 && getComputedStyle(h).opacity === '1' && getComputedStyle(b).visibility === 'visible'; })()");
+  assert.ok(await extSeen());
+  await placeExt('off');
+  assert.equal(await extSeen(), false);
+  await placeExt('menu');
+  assert.equal(await extSeen(), false);
+  capture(await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((w) => w.getTitle() === 'Perch Settings'); return { id: w.getMediaSourceId().split(':')[1], ...w.getBounds() }; }), path.join(shots, 'settings-extension.png'));
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.getTitle() === 'Perch Settings').close());
+  await wait(300);
+  await bar("document.getElementById('more').click()");
+  await until(async () => (await rows())?.includes('Perch test'), 'the extension in the dropdown');
+  await shot('extension-menu.png');
+  await choose((await rows()).indexOf('Perch test'));
+  await until(() => popup((w) => w.isVisible()), 'its pop-up from the dropdown');
+  await popup((w) => w.close());
+  await placeExt('bar');
+  assert.equal(await extSeen(), true);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.getTitle() === 'Perch Settings').close());
+  await wait(300);
+  ok('each extension can be hidden, or moved to the dropdown and used from there');
   const popupKnows = async (side, end) => {
     await bar(`document.getElementById('${side}').click()`);
     await until(() => bar("document.getElementById('extensions').offsetWidth > 0 && !!document.getElementById('extensions').shadowRoot.querySelector('.action')"), 'toolbar button beside ' + side);

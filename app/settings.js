@@ -4,22 +4,36 @@ const HINT = `New windows open here. ${navigator.platform.startsWith('Win') ? 'C
 const ITEMS = [['messenger', 'Messenger', 'messenger-logo'], ['youtube', 'YouTube', 'youtube-logo'], ['back', 'Back', 'arrow-left'], ['forward', 'Forward', 'arrow-right'],
   ['home', 'Home', 'house', true], ['url', 'Address', 'globe'], ['pin', 'Float on top', 'push-pin-fill', true], ['sidebar', 'Sidebar', 'sidebar-simple', true], ['mute', 'Mute other apps', 'headphones', true],
   ['ads', 'Ad blocker', 'shield-check', true], ['popups', 'Pop-up blocker', 'prohibit', true], ['chat', 'Hide chat', 'chat-circle', true],
-  ['history', 'History', 'clock-counter-clockwise', true], ['incognito', 'Incognito', 'detective', true], ['extensions', 'Extensions', 'puzzle-piece'],
+  ['history', 'History', 'clock-counter-clockwise', true], ['incognito', 'Incognito', 'detective', true],
   ['bookmarks', 'Bookmarks', 'bookmarks-simple'], ['add', 'Add bookmark', 'plus'], ['settings', 'Settings', 'gear-six']];
 const PLACES = [['bar', 'Toolbar'], ['menu', 'Dropdown'], ['off', 'Hidden']];
-$('actions').replaceChildren(...ITEMS.map(([id, name, icon, menu]) => {
+let items = ITEMS; // with the extensions, once they are known
+function drawItems(extensions) {
+  const next = extensions.map((x) => ['ext:' + x.id, x.title, 'puzzle-piece', true, x.icon]);
+  const at = ITEMS.findIndex(([id]) => id === 'bookmarks');
+  const all = [...ITEMS.slice(0, at), ...next, ...ITEMS.slice(at)];
+  if (String(all) === String(items) && $('actions').children.length) return;
+  const picks = Object.fromEntries(items.map(([id]) => [id, picked('place-' + id)]));
+  items = all;
+  $('actions').replaceChildren(...items.map(itemRow));
+  for (const [id] of items) place(id, picks[id] || placeOf(id));
+}
+const placeOf = (id) => (saved.hidden.includes(id) ? 'off' : saved.unpinned.includes(id) ? 'menu' : 'bar');
+const place = (id, where) => { document.querySelector(`[name="place-${id}"][value=${where}]`).checked = true; };
+function itemRow([id, name, icon, menu, image]) {
   const row = $('action').content.cloneNode(true).firstElementChild;
   row.setAttribute('aria-label', name);
-  row.querySelector('use').setAttribute('href', '#' + icon);
-  row.querySelector('span').textContent = name;
+  if (image) row.querySelector('svg').replaceWith(Object.assign(new Image(), { src: image, alt: '' }));
+  else row.querySelector('use').setAttribute('href', '#' + icon);
+  row.querySelector('span').textContent = row.title = name;
   row.querySelector('.places').append(...PLACES.filter(([place]) => menu || place !== 'menu').map(([place, text]) => {
     const label = document.createElement('label');
     label.append(Object.assign(document.createElement('input'), { type: 'radio', name: 'place-' + id, value: place }), text);
     return label;
   }));
   return row;
-}));
-const placed = (place) => ITEMS.map(([id]) => id).filter((id) => picked('place-' + id) === place);
+}
+const placed = (place) => items.map(([id]) => id).filter((id) => picked('place-' + id) === place);
 
 const tabs = [...document.querySelectorAll('[role=tab]')];
 function openTab(tab, focus) {
@@ -48,8 +62,11 @@ perch.onDraw((d) => {
   const untouched = !drawn || !changed();
   const wanted = untouched ? null : current().pinnedMarks;
   maxPinned = d.maxPinned;
-  saved = { home: d.home, start: d.start, theme: d.theme, icon: d.icon, unpinned: ITEMS.map(([id]) => id).filter((id) => d.unpinned.includes(id) && !d.hidden.includes(id)), hidden: ITEMS.map(([id]) => id).filter((id) => d.hidden.includes(id)), groupActions: d.groupActions, groupMarks: d.groupMarks, windowButtons: d.windowButtons,
+  saved = { home: d.home, start: d.start, theme: d.theme, icon: d.icon, unpinned: d.unpinned, hidden: d.hidden, groupActions: d.groupActions, groupMarks: d.groupMarks, windowButtons: d.windowButtons,
     pinnedMarks: d.marks.filter((m) => m.pinned).map((m) => m.url) };
+  drawItems(d.extensions);
+  saved.hidden = items.map(([id]) => id).filter((id) => d.hidden.includes(id));
+  saved.unpinned = items.map(([id]) => id).filter((id) => d.unpinned.includes(id) && !d.hidden.includes(id));
   drawMarks(d.marks, wanted || saved.pinnedMarks);
   if (!drawn) { drawThemes(d.themes); drawIcons(d.icons); }
   drawn = true;
@@ -111,7 +128,7 @@ function drawIcons(list) {
     return label;
   }));
 }
-const picked = (name) => document.querySelector(`[name=${name}]:checked`)?.value;
+const picked = (name) => document.querySelector(`[name="${name}"]:checked`)?.value;
 const boxes = (list, on) => [...document.querySelectorAll(`#${list} input`)].filter((b) => b.checked === on).map((b) => b.value);
 const current = () => ({ home: $('home').value, start: picked('start'), theme: picked('theme'), icon: picked('icon'), unpinned: placed('menu'), hidden: placed('off'),
   groupActions: $('group-actions').checked, groupMarks: $('group-marks').checked, windowButtons: $('window-buttons').checked, pinnedMarks: boxes('marks', true) });
@@ -121,7 +138,7 @@ function fill() {
   document.querySelector(`[name=start][value=${saved.start}]`).checked = true;
   document.querySelector(`[name=theme][value=${saved.theme}]`).checked = true;
   document.querySelector(`[name=icon][value=${saved.icon}]`).checked = true;
-  for (const [id] of ITEMS) document.querySelector(`[name=place-${id}][value=${saved.hidden.includes(id) ? 'off' : saved.unpinned.includes(id) ? 'menu' : 'bar'}]`).checked = true;
+  for (const [id] of items) place(id, placeOf(id));
   for (const b of document.querySelectorAll('#marks input')) b.checked = saved.pinnedMarks.includes(b.value);
   $('group-actions').checked = saved.groupActions;
   $('group-marks').checked = saved.groupMarks;

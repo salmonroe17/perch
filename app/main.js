@@ -27,7 +27,9 @@ const SLIDE = 220; // milliseconds; strip.html uses the same
 const MAX_BOOKMARKS = 40;
 const MAX_PINNED = 3; // bookmarks on the toolbar itself; the rest are in its dropdown
 const ACTIONS = ['home', 'pin', 'sidebar', 'mute', 'ads', 'popups', 'chat', 'history', 'incognito']; // buttons that can move into a dropdown
-const HIDEABLE = ['messenger', 'youtube', 'back', 'forward', 'url', ...ACTIONS, 'extensions', 'bookmarks', 'add', 'settings'];
+const HIDEABLE = ['messenger', 'youtube', 'back', 'forward', 'url', ...ACTIONS, 'bookmarks', 'add', 'settings'];
+const EXTENSION = /^ext:[a-p]{32}$/; // each extension's button is placed like the others
+const placedIn = (list, known) => (Array.isArray(list) ? [...known.filter((id) => list.includes(id)), ...new Set(list.filter((id) => EXTENSION.test(id)))] : []);
 const BOX = { width: 584, height: 68 };
 const MENU = { width: 264, wide: 440, row: 34, around: 36, most: 12 }; // sizes from box.html
 const file = (name) => path.join(__dirname, name);
@@ -358,7 +360,7 @@ function openWindow(url, ses = null) {
   shell.draw = () => {
     if (win.isDestroyed()) return;
     win.webContents.send('draw', {
-      open: state.toolbar !== false, ads: state.blockAds !== false, muted, chatOff: chatOff(shell), onTop: onTop(), filled: isFilled(win), ...toolbarChoices(), theme: themeOf(state.theme)?.css || null, popupsBlocked: popupsBlocked(), tab: front(shell).webContents.id, side: shell.side, unread: unread.size > 0, sidebarOn: !!state.sidebar, sidebar: !!state.sidebar && !shell.full, scoresOpen: state.scoresOpen !== false, scores: scores.now, extensions: !seenByExtensions(shell) || isHidden('extensions') ? 0 : extensions.list().length, incognito: !!shell.private, dark: shell.dark,
+      open: state.toolbar !== false, ads: state.blockAds !== false, muted, chatOff: chatOff(shell), onTop: onTop(), filled: isFilled(win), ...toolbarChoices(), theme: themeOf(state.theme)?.css || null, popupsBlocked: popupsBlocked(), tab: front(shell).webContents.id, side: shell.side, unread: unread.size > 0, sidebarOn: !!state.sidebar, sidebar: !!state.sidebar && !shell.full, scoresOpen: state.scoresOpen !== false, scores: scores.now, extensions: seenByExtensions(shell) ? extensions.ids() : [], incognito: !!shell.private, dark: shell.dark,
       address: addressOf(shell.page.webContents),
       canBack: front(shell).webContents.navigationHistory.canGoBack(), canForward: front(shell).webContents.navigationHistory.canGoForward(),
       marks: drawnMarks(), canAdd: bookmarks().length < MAX_BOOKMARKS,
@@ -505,8 +507,8 @@ ipcMain.on('menu-pick', (e, id, right, stay) => {
 const bookmarks = () => (Array.isArray(state.bookmarks) ? state.bookmarks : []).slice(0, MAX_BOOKMARKS);
 const pinnedMarks = () => bookmarks().filter((b) => b.pinned !== false).slice(0, MAX_PINNED);
 const drawnMarks = () => bookmarks().map((b) => ({ url: b.url, title: b.title, icon: b.icon, pinned: pinnedMarks().includes(b) }));
-const unpinned = () => ACTIONS.filter((id) => Array.isArray(state.unpinned) && state.unpinned.includes(id));
-const hidden = () => HIDEABLE.filter((id) => Array.isArray(state.hidden) && state.hidden.includes(id));
+const unpinned = () => placedIn(state.unpinned, ACTIONS);
+const hidden = () => placedIn(state.hidden, HIDEABLE);
 const isHidden = (id) => hidden().includes(id);
 const toolbarChoices = () => ({ unpinned: unpinned(), hidden: hidden(), groupActions: !!state.groupActions, groupMarks: state.groupMarks !== false, windowButtons: state.windowButtons !== false });
 const redraw = () => { for (const s of shells) { s.layout(true); s.draw(); } drawSettings(); };
@@ -687,7 +689,7 @@ ipcMain.handle('apply-settings', (e, v) => {
   const url = toSite(String(v.home));
   if (!url) return null;
   change({ home: url, start: v.start === 'home' ? 'home' : 'last', theme: themeOf(v.theme)?.id || 'site', icon: appicon.idOf(v.icon),
-    unpinned: ACTIONS.filter((id) => v.unpinned?.includes(id)), hidden: HIDEABLE.filter((id) => v.hidden?.includes(id)), groupActions: !!v.groupActions, groupMarks: v.groupMarks !== false, windowButtons: v.windowButtons !== false,
+    unpinned: placedIn(v.unpinned, ACTIONS), hidden: placedIn(v.hidden, HIDEABLE), groupActions: !!v.groupActions, groupMarks: v.groupMarks !== false, windowButtons: v.windowButtons !== false,
     bookmarks: bookmarks().map((b) => Object.assign(b, { pinned: !!v.pinnedMarks?.includes(b.url) })) });
   appicon.use(state.icon, BrowserWindow.getAllWindows());
   // A hidden side is closed, not just out of sight.

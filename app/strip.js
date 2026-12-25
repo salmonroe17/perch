@@ -27,7 +27,23 @@ const ACTIONS = ['home', 'pin', 'sidebar', 'mute', 'ads', 'popups', 'chat', 'his
 const NAMES = { home: 'Home', history: 'History' };
 const buttonOf = (id) => [...$('extensions').shadowRoot.querySelectorAll('.action')].find((b) => b.id === id);
 let drawn = null, open = null, shut = { kind: null, at: 0 };
-const extensionsTucked = () => drawn.groupActions && drawn.extensions;
+// Each extension is on the bar, in the dropdown or hidden, like any button.
+function extensionsIn(place) {
+  const d = drawn;
+  return d.extensions.filter((id) => (d.hidden.includes('ext:' + id) ? 'off' : d.groupActions || d.unpinned.includes('ext:' + id) ? 'menu' : 'bar') === place);
+}
+// The library draws every button itself, so the rest are taken out by style. One
+// in the dropdown keeps a place, as its pop-up opens beside it.
+const extensionStyle = new CSSStyleSheet();
+function placeExtensions() {
+  const rule = (place, css) => extensionsIn(place).map((id) => `[id="${id}"] { ${css} }`).join('');
+  extensionStyle.replaceSync(rule('off', 'display: none !important;') + rule('menu', 'position: absolute !important; right: 12px; visibility: hidden;'));
+  const root = $('extensions').shadowRoot;
+  if (!root.adoptedStyleSheets.includes(extensionStyle)) root.adoptedStyleSheets = [...root.adoptedStyleSheets, extensionStyle];
+  const bar = extensionsIn('bar').length, menu = extensionsIn('menu').length;
+  $('extensions').classList.toggle('none', !bar && !menu);
+  $('extensions').classList.toggle('tucked', !bar && !!menu);
+}
 const actionsHere = (d) => (SIDES[d.side] || ACTIONS).filter((id) => !d.hidden.includes(id));
 function menuItems(kind) {
   if (kind === 'marks') {
@@ -38,9 +54,10 @@ function menuItems(kind) {
     id, label: NAMES[id] || $(id).dataset.tip, icon: $(id).querySelector('use').getAttribute('href').slice(1),
     pressed: $(id).getAttribute('aria-pressed') === null ? null : $(id).getAttribute('aria-pressed') === 'true',
   }));
-  if (extensionsTucked()) {
+  const tucked = extensionsIn('menu');
+  if (tucked.length) {
     for (const b of $('extensions').shadowRoot.querySelectorAll('.action')) {
-      items.push({ id: 'ext:' + b.id, label: tipOf(b), icon: 'puzzle-piece', image: /url\("(.+)"\)/.exec(getComputedStyle(b).backgroundImage)?.[1] });
+      if (tucked.includes(b.id)) items.push({ id: 'ext:' + b.id, label: tipOf(b), icon: 'puzzle-piece', image: /url\("(.+)"\)/.exec(getComputedStyle(b).backgroundImage)?.[1] });
     }
   }
   return items;
@@ -54,7 +71,7 @@ function arrange() {
   const shows = (id) => !d.hidden.includes(id);
   const acts = d.groupActions ? [] : all.filter((id) => !d.unpinned.includes(id));
   const marks = d.groupMarks || !shows('bookmarks') ? [] : d.marks.flatMap((m, i) => (m.pinned ? [i] : []));
-  const more = () => (d.groupActions ? all.length > 0 || !!d.extensions : acts.length < all.length);
+  const more = () => acts.length < all.length || extensionsIn('menu').length > 0;
   const moreMarks = () => shows('bookmarks') && (marks.length < d.marks.length || (d.groupMarks && canAdd(d)));
   const others = ['messenger', 'youtube'].filter(shows);
   const places = { back: d.side !== 'messenger' && shows('back'), forward: d.side !== 'messenger' && shows('forward'), url: !aside && shows('url'), settings: shows('settings') };
@@ -62,7 +79,7 @@ function arrange() {
   const line = () => marks.length > 0 || moreMarks() || add();
   // Each button takes 32, the line 13, the address field 64, each side 28.
   const width = () => 20 + (others.length ? 34 + 28 * others.length : 0) + 64 * places.url + 13 * line()
-    + 32 * (places.back + places.forward + places.settings + acts.length + marks.length + more() + moreMarks() + add() + (d.groupActions ? 0 : Math.min(d.extensions, 3)));
+    + 32 * (places.back + places.forward + places.settings + acts.length + marks.length + more() + moreMarks() + add() + Math.min(extensionsIn('bar').length, 3));
   while (width() > innerWidth && (acts.length || marks.length)) (acts.length ? acts : marks).pop();
   for (const id of ACTIONS) $(id).hidden = !acts.includes(id);
   for (const id in places) $(id).hidden = !places[id];
@@ -121,8 +138,7 @@ function draw(d) {
   $('messenger').classList.toggle('new', d.unread);
   label($('messenger'), d.unread ? 'Messenger: new message' : 'Messenger');
   $('extensions').setAttribute('tab', d.tab);
-  $('extensions').classList.toggle('none', !d.extensions);
-  $('extensions').classList.toggle('tucked', !!extensionsTucked());
+  placeExtensions();
   label($('history'), 'History');
   icon($('incognito'), d.incognito ? 'detective-fill' : 'detective');
   label($('incognito'), d.incognito ? 'Incognito is on' : 'Incognito is off');
