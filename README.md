@@ -3,14 +3,21 @@
 A small browser window for Mac and Windows that stays on top of everything,
 including full-screen apps. Made for watching basketball while you do something else.
 
+![Perch showing a web page, with live NBA scores in the sidebar](docs/images/window.png)
+
 - Blocks ads, pop-ups and forced redirects
 - Hides a site's chat and gives the space to the video
 - Mutes every other app on your computer
 - Switches between the browser, Facebook Messenger and YouTube with one click
 - Shows live NBA scores in a sidebar
-- History, and an incognito mode that forgets everything when you leave it
+- History that marks NBA games, and an incognito mode that forgets everything when you leave it
 - Runs Chrome extensions, though not every one works fully
 - A toolbar that folds away, with themes and your choice of buttons and bookmarks
+
+<p>
+  <img src="docs/images/settings-toolbar.png" width="300" alt="Settings: choosing what the toolbar shows">
+  <img src="docs/images/settings-theme.png" width="300" alt="Settings: choosing a theme">
+</p>
 
 ## Download
 
@@ -63,6 +70,7 @@ Perch needs that to silence them, and never records anything.
 - The pin button turns floating off, so Perch acts like a normal window.
 - In Settings, anything on the toolbar can be moved to its dropdown or hidden.
 - Messenger is Facebook's messages page, so you sign in with your Facebook account.
+- You stay signed in to Messenger, YouTube and other sites after closing Perch.
 - Scores come from ESPN and refresh every 20 seconds during games, only while
   the sidebar is open.
 - Copy-protected streams, such as Netflix, don't play.
