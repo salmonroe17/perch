@@ -17,8 +17,8 @@ const root = path.resolve(import.meta.dirname, '..');
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'perch-test-'));
 const shots = process.argv[2] || data;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const until = async (fn, what) => {
-  for (let i = 0; i < 60; i++) { if (await fn().catch(() => false)) return; await wait(100); }
+const until = async (fn, what, ms = 6000) => {
+  for (let i = 0; i < ms / 100; i++) { if (await fn().catch(() => false)) return; await wait(100); }
   throw new Error('timed out: ' + what);
 };
 const ok = (s) => console.log('ok  ' + s);
@@ -335,6 +335,7 @@ try {
   await js("document.cookie = 'hidden=yes; max-age=9999'");
   await wait(300);
   await shot('incognito.png');
+  await until(async () => fs.existsSync(path.join(data, 'filters.bin')), 'the ad lists', 60000);
   await main(({ wc }, u) => wc.loadURL(u), base.replace('127.0.0.1', 'site.example') + '/private-ads');
   await wait(300);
   const blocked = await js(`document.body.insertAdjacentHTML('beforeend', '<div class="top-ad" id=ad>ad</div>'); new Promise((r) => { const i = new Image(); i.onload = i.onerror = (e) => setTimeout(() => r([performance.getEntriesByType('resource').some((x) => x.name.includes('doubleclick') && x.transferSize > 0), getComputedStyle(document.getElementById('ad')).display].join()), 1200); i.src = 'https://ad.doubleclick.net/ddm/ad/x.gif'; })`);

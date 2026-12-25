@@ -45,16 +45,25 @@ function use(next) {
   blocker = next;
   apply();
 }
+// An error page must not pass for a list.
+async function get(url) {
+  const res = await net.fetch(url);
+  if (!res.ok) throw new Error(`${res.status} from ${new URL(url).host}`);
+  return res;
+}
+let retry = 5000; // doubles up to a minute, while there are no lists at all
 function refresh() {
   loading ||= (async () => {
     try {
-      const next = await ElectronBlocker.fromPrebuiltAdsAndTracking((url) => net.fetch(url));
+      const next = await ElectronBlocker.fromPrebuiltAdsAndTracking(get);
       use(next);
       const tmp = cachePath() + '.tmp';
       fs.writeFileSync(tmp, next.serialize());
       fs.renameSync(tmp, cachePath());
     } catch (e) {
       console.error('Could not update the ad filters:', e.message);
+      if (!blocker) setTimeout(refresh, retry);
+      retry = Math.min(retry * 2, 60000);
     } finally { loading = null; }
   })();
   return loading;
