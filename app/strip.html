@@ -40,8 +40,8 @@
   #bar button { transition: background-color 120ms, opacity 120ms, transform 120ms; }
   #bar [aria-pressed=false] { opacity: .6; }
   #bar [aria-pressed=false]:hover { opacity: 1; }
-  #bar [aria-pressed=true], #update { background: color-mix(in srgb, currentColor 24%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 30%, transparent); }
-  #bar [aria-pressed=true]:hover, #update:hover { background: color-mix(in srgb, currentColor 34%, transparent); }
+  #bar [aria-pressed=true] { background: color-mix(in srgb, currentColor 24%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 30%, transparent); }
+  #bar [aria-pressed=true]:hover { background: color-mix(in srgb, currentColor 34%, transparent); }
   #bar button:active:not(:disabled), #extensions::part(action):active { background-color: color-mix(in srgb, currentColor 40%, transparent); transform: scale(.92); }
   #extensions::part(action):hover { background-color: color-mix(in srgb, currentColor 14%, transparent); }
   #extensions { display: flex; gap: 4px; flex: 0 1 auto; min-width: 28px; max-width: 40%; overflow-x: auto; scrollbar-width: none; -webkit-app-region: no-drag; }
@@ -53,7 +53,8 @@
   #sides { display: flex; flex: none; border-radius: 8px; margin-right: 2px; background: color-mix(in srgb, currentColor 10%, transparent); }
   #gap { flex: 1; }
   #messenger { position: relative; }
-  #messenger.new::after { content: ''; position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: #ff3b30; box-shadow: 0 0 0 1.5px #fff; }
+  #update { position: relative; }
+  #messenger.new::after, #update.new::after { content: ''; position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: #ff3b30; box-shadow: 0 0 0 1.5px #fff; }
   #bar #messenger.new { opacity: 1; }
   #marks { display: flex; gap: 4px; }
   #marks img { width: 16px; height: 16px; flex: none; }

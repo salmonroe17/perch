@@ -173,8 +173,9 @@ function draw(d) {
   drawUpdate(d.update);
   if (open) showMenu(open, true);
 }
-// Lit up, so it stands out, and filling from the left while it downloads.
+// A red dot until it is pressed, then filling from the left while it downloads.
 function drawUpdate({ version, state, done }) {
+  $('update').classList.toggle('new', state === 'new');
   icon($('update'), state === 'ready' ? 'folder-open' : 'download-simple');
   label($('update'), { new: `Download Perch ${version}`, busy: `Downloading Perch ${version}: ${done}%`,
     ready: `Perch ${version} is in your Downloads`, failed: `Perch ${version} didn\u2019t download. Try again` }[state]);

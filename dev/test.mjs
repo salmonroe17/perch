@@ -810,6 +810,8 @@ try {
   fs.mkdirSync(folder);
   await app.evaluate(({ app, shell }, f) => { app.setPath('downloads', f); globalThis.shownFile = null; shell.showItemInFolder = (x) => { globalThis.shownFile = x; }; }, folder);
   assert.equal(await button(), 'Download Perch 9.10.0');
+  const redDot = () => bar("getComputedStyle(document.getElementById('update'), '::after').backgroundColor");
+  assert.equal(await redDot(), 'rgb(255, 59, 48)');
   await shot('update.png');
   failing = true;
   await bar("document.getElementById('update').click()");
@@ -819,6 +821,7 @@ try {
   await until(async () => (await button()) === 'Downloading Perch 9.10.0: 50%', 'the download shows how far it is');
   await shot('update-busy.png');
   await until(async () => (await button()).endsWith('is in your Downloads'), 'downloaded');
+  assert.notEqual(await redDot(), 'rgb(255, 59, 48)');
   await shot('update-ready.png');
   const got = path.join(folder, 'Perch-9.10.0.zip');
   assert.equal(fs.statSync(got).size, 400000);
