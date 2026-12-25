@@ -1,4 +1,5 @@
 // Runs the app from source with a throwaway profile. See CLAUDE.md for how to run it.
+import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -449,6 +450,20 @@ try {
   assert.equal(await bar("document.getElementById('browser').getAttribute('aria-pressed')"), 'true');
   await goTo(new URL(was).pathname);
   ok('Messenger and YouTube sit beside the browser, and their links away open in it');
+  // A finished download is marked as coming from the internet.
+  const saved = path.join(data, 'got.bin');
+  await app.evaluate(({ session }, to) => { session.defaultSession.once('will-download', (_e, item) => item.setSavePath(to)); }, saved);
+  await main(({ page }, url) => page.webContents.downloadURL(url), base + '/one');
+  await until(async () => {
+    try {
+      return WIN ? /ZoneId=3/.test(fs.readFileSync(saved + ':Zone.Identifier', 'utf8')) : /Perch/.test(execFileSync('/usr/bin/xattr', ['-p', 'com.apple.quarantine', saved], { stdio: ['ignore', 'pipe', 'ignore'] }).toString());
+    } catch { return false; }
+  }, 'the download is marked');
+  // The toolbar's page holds Perch's controls, so it can't be sent anywhere.
+  await bar(`location.href = ${JSON.stringify(base + '/one')}; 0`);
+  await wait(500);
+  assert.match(await main(({ win }) => win.webContents.getURL()), /strip\.html$/);
+  ok('downloads are marked as from the internet, and the toolbar page stays put');
   await main(({ win }) => win.setSize(400, 420));
   assert.equal(asked, 0); // nothing is fetched before the sidebar is opened
   await bar("document.getElementById('sidebar').click()");

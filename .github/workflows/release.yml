@@ -17,11 +17,12 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
       - run: ./build.sh
+      # Packed before anything else is downloaded, so only our own build is in it.
+      - run: ditto -c -k --keepParent ~/Applications/Perch.app Perch-Mac.zip
       - name: A brand-new copy opens
         run: |
-          npm install --prefix "$RUNNER_TEMP/pw" playwright-core
+          npm install --prefix "$RUNNER_TEMP/pw" playwright-core@1.66.1
           PLAYWRIGHT_CORE="$RUNNER_TEMP/pw/node_modules/playwright-core" node ~/Library/Caches/perch-build/dev/first-run.mjs "$RUNNER_TEMP" ~/Applications/Perch.app/Contents/MacOS/Perch
-      - run: ditto -c -k --keepParent ~/Applications/Perch.app Perch-Mac.zip
       - uses: actions/upload-artifact@v4
         with: { name: Perch-Mac, path: Perch-Mac.zip }
   windows:

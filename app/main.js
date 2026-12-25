@@ -6,6 +6,7 @@ const { toUrl, toSite } = require('./address');
 const adblock = require('./adblock');
 const mute = require('./mute');
 const chat = require('./chat');
+const downloads = require('./downloads');
 const extensions = require('./extensions');
 const history = require('./history');
 const popups = require('./popups');
@@ -102,6 +103,12 @@ function float(win) {
   if (MAC) win.setVisibleOnAllWorkspaces(onTop(), { visibleOnFullScreen: true, skipTransformProcessType: true });
 }
 
+// Perch's own pages hold its controls, so nothing may ever replace them.
+function lock(wc) {
+  wc.on('will-navigate', (d) => d.preventDefault());
+  wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+}
+
 // The web page itself. A window gets a new one when incognito is switched.
 function newPage(shell) {
   const { win } = shell;
@@ -147,6 +154,7 @@ function startPrivate() {
     privateSession = session.fromPartition('incognito-' + ++privateCount);
     adblock.join(privateSession);
     wirePermissions(privateSession);
+    downloads.watch(privateSession);
   }
   return privateSession;
 }
@@ -381,6 +389,7 @@ function openWindow(url, ses = null) {
     if (name === 'browser-forward') wc.navigationHistory.goForward();
   });
 
+  lock(win.webContents);
   win.loadFile(file('strip.html'));
   shell.page.webContents.loadURL(url || (state.start !== 'home' && state.url) || home()).catch(() => {});
   win.show();
@@ -416,6 +425,7 @@ async function boxOf(shell) {
     shell.win.contentView.addChildView(box);
     shell.layout();
     wireKeys(box.webContents, shell.win);
+    lock(box.webContents);
     box.webContents.on('blur', () => { if (shell.menu) closeBox(shell, true); });
     shell.boxReady = box.webContents.loadFile(file('box.html'));
   }
@@ -497,7 +507,7 @@ const foldToolbar = () => change({ toolbar: state.toolbar === false });
 async function iconData(url) {
   try {
     if (!/^https?:/.test(url)) return /^data:image\//.test(url) && url.length < 200000 ? url : null;
-    const res = await session.defaultSession.fetch(url, { signal: AbortSignal.timeout(4000) });
+    const res = await session.defaultSession.fetch(url, { credentials: 'omit', signal: AbortSignal.timeout(4000) });
     const type = res.headers.get('content-type') || '';
     const data = Buffer.from(await res.arrayBuffer());
     return res.ok && type.startsWith('image/') && data.length < 200000 ? `data:${type.split(';')[0]};base64,${data.toString('base64')}` : null;
@@ -654,6 +664,7 @@ function openSettings() {
   wireKeys(settings.webContents, settings);
   settings.webContents.on('did-finish-load', () => { drawSettings(); settings.show(); });
   settings.on('closed', () => { settings = null; });
+  lock(settings.webContents);
   settings.loadFile(file('settings.html'));
 }
 const fromSettings = (e) => !!settings && e.sender === settings.webContents;
@@ -861,6 +872,7 @@ app.whenReady().then(async () => {
   readState();
   buildMenu();
   wirePermissions(session.defaultSession);
+  downloads.watch(session.defaultSession);
   if (!globalShortcut.register(TOGGLE, toggle)) console.error(`${TOGGLE} is taken by another app`);
   let popupUsed = 0; // when an extension's pop-up was last open
   const extensionPage = (url) => {

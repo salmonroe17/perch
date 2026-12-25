@@ -18,7 +18,7 @@ jobs:
         with: { node-version: 24 }
       - name: Test driver
         run: |
-          npm install --prefix "$env:RUNNER_TEMP\pw" playwright-core
+          npm install --prefix "$env:RUNNER_TEMP\pw" playwright-core@1.66.1
           "PLAYWRIGHT_CORE=$env:RUNNER_TEMP\pw\node_modules\playwright-core" >> $env:GITHUB_ENV
           mkdir shots | Out-Null
       - name: Build and install
