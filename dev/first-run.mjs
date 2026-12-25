@@ -2,13 +2,13 @@
 // in app/defaults.json is there, and that removed things stay removed. Needs the
 // internet. Pass a built app's program to check that instead of the source.
 import { createRequire } from 'node:module';
-import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { WIN, capture } from './screen.mjs';
 const require = createRequire(import.meta.url);
-const npx = path.join(os.userInfo().homedir, '.npm/_npx');
+const npx = path.join(os.userInfo().homedir, WIN ? 'AppData/Local/npm-cache/_npx' : '.npm/_npx');
 const pw = process.env.PLAYWRIGHT_CORE || fs.readdirSync(npx)
   .map((d) => path.join(npx, d, 'node_modules/playwright-core')).find((d) => fs.existsSync(d));
 const { _electron } = require(pw);
@@ -39,9 +39,9 @@ try {
   assert.ok(await bar("document.getElementById('extensions').clientWidth >= 28 && document.getElementById('settings').getBoundingClientRect().right <= innerWidth"), 'buttons cut off');
   const page = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].contentView.children.find((v) => v.webContents).webContents.getURL());
   assert.ok(page.includes(new URL(want.home).hostname), page);
-  const id = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getMediaSourceId().split(':')[1]);
+  const at = await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; return { id: w.getMediaSourceId().split(':')[1], ...w.getBounds() }; });
   await new Promise((r) => setTimeout(r, 1500));
-  execFileSync('screencapture', ['-x', '-o', '-l' + id, path.join(shots, 'first-run.png')]);
+  capture(at, path.join(shots, 'first-run.png'));
   console.log('ok  a new copy starts with the home page, bookmarks and extensions');
 
   await app.close();

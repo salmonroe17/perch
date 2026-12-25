@@ -6,7 +6,7 @@ const path = require('node:path');
 
 // Packaged, app files sit in an archive that programs can't run from, so the
 // helper is shipped beside it.
-const HELPER = path.join(app.isPackaged ? process.resourcesPath : __dirname, 'mute-others');
+const HELPER = path.join(app.isPackaged ? process.resourcesPath : __dirname, process.platform === 'win32' ? 'mute-others.exe' : 'mute-others');
 let helper = null;
 function set(on, changed, failed) {
   if (!on) {
@@ -17,7 +17,7 @@ function set(on, changed, failed) {
   if (helper) return;
   let child;
   try {
-    child = helper = spawn(HELPER, [String(process.pid)], { stdio: ['pipe', 'pipe', 'inherit'] });
+    child = helper = spawn(HELPER, [String(process.pid)], { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
   } catch (e) { return failed(e.message); }
   let said = '';
   const gone = (why) => {

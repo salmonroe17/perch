@@ -1,0 +1,47 @@
+# Builds and tests Perch on Windows. The finished app and the screenshots are
+# kept with each run.
+name: Windows
+on:
+  push:
+    branches: [main, all-platforms]
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Test driver
+        run: |
+          npm install --prefix "$env:RUNNER_TEMP\pw" playwright-core
+          "PLAYWRIGHT_CORE=$env:RUNNER_TEMP\pw\node_modules\playwright-core" >> $env:GITHUB_ENV
+          mkdir shots | Out-Null
+      - name: Build and install
+        run: .\build.ps1
+      - name: Tests
+        if: always()
+        run: .\build.ps1 test "$env:GITHUB_WORKSPACE\shots"
+      - name: A brand-new copy, using the installed app
+        if: always()
+        run: node "$env:LOCALAPPDATA\perch-build\dev\first-run.mjs" "$env:GITHUB_WORKSPACE\shots" "$env:LOCALAPPDATA\Programs\Perch\Perch.exe"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: screenshots, path: shots }
+      - uses: actions/upload-artifact@v4
+        with: { name: Perch-windows, path: '~\AppData\Local\Programs\Perch' }
+  mute:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: A pretend sound card, as these machines have none
+        uses: LABSN/sound-ci-helpers@19599c3a177e6420c061a473b5aa63d1bc73c925 # v1
+      - name: Muting other apps
+        run: |
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /out:mute-others.exe dev\MuteOthers.cs
+          .\dev\mute-test.ps1 "$pwd\mute-others.exe"

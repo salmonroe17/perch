@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id);
-const HINT = 'New windows open here. Shift+Cmd+H goes home.';
+const HINT = `New windows open here. ${navigator.platform.startsWith('Win') ? 'Ctrl+Shift' : 'Shift+Cmd'}+H goes home.`;
 let saved = { home: '', start: 'last', theme: 'site' };
 let themes = [];
 let drawn = false;

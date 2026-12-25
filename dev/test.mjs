@@ -1,13 +1,13 @@
 // Runs the app from source with a throwaway profile. See CLAUDE.md for how to run it.
 import { createRequire } from 'node:module';
-import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { KEY, WIN, capture, isOnTop } from './screen.mjs';
 const require = createRequire(import.meta.url);
-const npx = path.join(os.homedir(), '.npm/_npx');
+const npx = path.join(os.homedir(), WIN ? 'AppData/Local/npm-cache/_npx' : '.npm/_npx');
 const pw = process.env.PLAYWRIGHT_CORE || fs.readdirSync(npx)
   .map((d) => path.join(npx, d, 'node_modules/playwright-core')).find((d) => fs.existsSync(d));
 const { _electron } = require(pw);
@@ -68,30 +68,23 @@ const press = (where, keyCode, modifiers = []) => main(({ wc, box }, a) => {
   const t = a.where === 'box' ? box.webContents : wc;
   t.sendInputEvent({ type: 'keyDown', keyCode: a.keyCode, modifiers: a.modifiers });
   t.sendInputEvent({ type: 'keyUp', keyCode: a.keyCode, modifiers: a.modifiers });
-}, { where, keyCode, modifiers });
+}, { where, keyCode, modifiers: modifiers.map((m) => (m === 'meta' ? KEY : m)) });
 const js = (code) => main(({ wc }, c) => wc.executeJavaScript(c, true), code);
-const shot = (name) => main(async ({ win }) => win.getMediaSourceId()).then((id) =>
-  execFileSync('screencapture', ['-x', '-o', '-l' + id.split(':')[1], path.join(shots, name)])).catch((e) => console.log('no screenshot: ' + e.message.split('\n')[0]));
+const shot = async (name) => capture(await main(({ win }) => ({ id: win.getMediaSourceId().split(':')[1], ...win.getBounds() })), path.join(shots, name));
 
 try {
   await until(async () => (await url()) === base + '/start' && !(await main(({ wc }) => wc.isLoading())), 'first page');
   ok('opens the saved page');
   assert.deepEqual(await main(({ win }) => win.getBounds()), { x: 200, y: 200, width: 500, height: 420 });
   ok('opens at the saved size and place');
-  assert.ok(await main(({ win }) => win.isAlwaysOnTop() && win.isVisibleOnAllWorkspaces()));
+  assert.ok(await main(({ win }) => win.isAlwaysOnTop() && (process.platform === 'win32' || win.isVisibleOnAllWorkspaces())));
   const agent = await js('navigator.userAgent');
   assert.ok(/Chrome\//.test(agent) && !/Electron|perch/i.test(agent));
   ok('looks like Chrome to sites');
   assert.equal(await js('typeof perch + typeof require'), 'undefinedundefined');
   ok('pages cannot reach the app');
 
-  execFileSync('open', ['-a', 'Finder']);
-  await wait(800);
-  const pid = String(await main(({ app }) => process.pid));
-  const stack = execFileSync('swift', [path.join(root, 'dev/windows.swift'), pid]).toString();
-  console.log(stack.trim());
-  const m = /index=(\d+) firstNormalWindow=(-?\d+) layer=(\d+)/.exec(stack);
-  assert.ok(m && +m[3] > 0 && (+m[2] < 0 || +m[1] < +m[2]));
+  assert.ok(await isOnTop(await main(() => process.pid), await main(({ win }) => win.getBounds()), root));
   ok('is above every normal window while Finder is active');
   await shot('page.png');
 
@@ -296,8 +289,8 @@ try {
   await bar("document.getElementById('settings').click()");
   await until(() => prefs("document.querySelectorAll('#marks li').length === 2"), 'settings window');
   await wait(400);
-  const settingsId = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.getTitle() === 'Perch Settings').getMediaSourceId().split(':')[1]);
-  execFileSync('screencapture', ['-x', '-o', '-l' + settingsId, path.join(shots, 'settings.png')]);
+  const settingsAt = await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((w) => w.getTitle() === 'Perch Settings'); return { id: w.getMediaSourceId().split(':')[1], ...w.getBounds() }; });
+  capture(settingsAt, path.join(shots, 'settings.png'));
   const applyHome = (t) => prefs(`(async () => { const h = document.getElementById('home'); h.value = ${JSON.stringify(t)}; h.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('apply').click(); await new Promise((r) => setTimeout(r, 200)); return document.getElementById('note').textContent + document.getElementById('done').textContent; })()`);
   assert.equal(await prefs("document.getElementById('apply').disabled"), true);
   assert.match(await applyHome('not a site'), /isn.t a web address/);
@@ -308,7 +301,7 @@ try {
   assert.equal(await prefs("document.getElementById('apply').disabled"), true);
   await wait(300);
   await shot('theme.png');
-  execFileSync('screencapture', ['-x', '-o', '-l' + settingsId, path.join(shots, 'settings.png')]);
+  capture(settingsAt, path.join(shots, 'settings.png'));
   await prefs("document.querySelectorAll('#marks button')[1].click()");
   await until(async () => (await marks()).join() === '/one', 'bookmark removed in settings');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.getTitle() === 'Perch Settings').close());
@@ -327,7 +320,7 @@ try {
   await until(tipShown, 'tooltip');
   await wait(150);
   const tip = await tipWindow();
-  execFileSync('screencapture', ['-x', '-o', '-R' + [tip.x - 150, tip.y - 56, 420, 120].join(), path.join(shots, 'tooltip.png')]);
+  capture({ x: tip.x - 150, y: tip.y - 56, width: 420, height: 120 }, path.join(shots, 'tooltip.png'));
   await bar("document.documentElement.dispatchEvent(new PointerEvent('pointerleave'))");
   await until(async () => !(await tipShown()), 'tooltip gone');
   ok('hovering a button shows a tooltip box over the page');

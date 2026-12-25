@@ -10,6 +10,9 @@ const extensions = require('./extensions');
 const popups = require('./popups');
 const { THEMES, themeOf } = require('./themes');
 
+const MAC = process.platform === 'darwin';
+// A panel can sit over full-screen apps on a Mac; Windows has no such kind.
+const KIND = MAC ? { type: 'panel' } : { autoHideMenuBar: true };
 const home = () => state.home || 'https://www.google.com/';
 const TOGGLE = 'Alt+Shift+Space';
 const STRIP = 16; // height of the bar the window is dragged by
@@ -21,6 +24,7 @@ const file = (name) => path.join(__dirname, name);
 
 if (process.env.PERCH_DATA) app.setPath('userData', process.env.PERCH_DATA); // tests
 if (!app.requestSingleInstanceLock()) app.exit();
+if (!MAC) app.setAppUserModelId('ca.dezc.perch');
 
 // Don't keep an empty page process waiting in memory.
 app.commandLine.appendSwitch('disable-features', 'SpareRendererForSitePerProcess');
@@ -75,7 +79,7 @@ function savedBounds() {
 function float(win) {
   // Above every normal window, but below dialogs and macOS permission prompts.
   win.setAlwaysOnTop(true, 'floating');
-  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+  if (MAC) win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
 }
 
 function openWindow(url) {
@@ -84,7 +88,7 @@ function openWindow(url) {
   const win = new BrowserWindow({
     ...bounds, minWidth: 480, minHeight: 160, show: false,
     webPreferences: { preload: file('strip-preload.js'), sandbox: false } /* our own page; the preload needs a module */,
-    type: 'panel', frame: false, fullscreenable: false, title: 'Perch',
+    ...KIND, frame: false, fullscreenable: false, title: 'Perch',
   });
   float(win);
   const page = new WebContentsView();
@@ -171,6 +175,11 @@ function openWindow(url) {
   wc.on('leave-html-full-screen', () => { shell.full = false; layout(); });
   wirePage(wc, win);
   wireKeys(win.webContents, win);
+  // Back and forward buttons on Windows mice and keyboards.
+  win.on('app-command', (_e, name) => {
+    if (name === 'browser-backward') wc.navigationHistory.goBack();
+    if (name === 'browser-forward') wc.navigationHistory.goForward();
+  });
 
   win.loadFile(file('strip.html'));
   wc.loadURL(url || (state.start !== 'home' && state.url) || home()).catch(() => {});
@@ -301,7 +310,7 @@ strip('tip', (shell, tip) => {
     // Pages always cover drawings in their own window, so this is a window of
     // its own. It holds a picture, not a web page, so it costs no process.
     shell.tip = new BaseWindow({
-      parent: shell.win, type: 'panel', frame: false, transparent: true, hasShadow: false, focusable: false,
+      parent: shell.win, ...KIND, skipTaskbar: true, frame: false, transparent: true, hasShadow: false, focusable: false,
       resizable: false, roundedCorners: false, show: false,
     });
     shell.tip.setIgnoreMouseEvents(true);
@@ -367,7 +376,7 @@ function openSettings() {
   if (settings) return settings.show();
   settings = new BrowserWindow({
     width: 440, height: 660, minWidth: 360, minHeight: 320, minimizable: false, maximizable: false, fullscreenable: false, show: false,
-    type: 'panel', title: 'Perch Settings', webPreferences: { preload: file('settings-preload.js') },
+    ...KIND, title: 'Perch Settings', webPreferences: { preload: file('settings-preload.js') },
   });
   float(settings);
   wireKeys(settings.webContents, settings);
@@ -401,6 +410,7 @@ function target() {
   return win && { win, shell: shellOf(win), wc: shellOf(win)?.page.webContents || win.webContents };
 }
 const zoom = (t, by) => t.wc.setZoomLevel(by ? Math.max(-7, Math.min(9, t.wc.getZoomLevel() + by)) : 0);
+// "Cmd" stands for Ctrl on Windows.
 const COMMANDS = {
   address: ['Open Address Box', 'Cmd+L', (t) => openBox(t.shell, 'address')],
   find: ['Find on Page', 'Cmd+F', (t) => openBox(t.shell, 'find')],
@@ -422,7 +432,11 @@ const allowed = (id, t) => t.win !== settings || ['close', 'settings', 'toolbar'
 // bar, so shortcuts are read here as well as from the menu.
 function wireKeys(wc, win) {
   wc.on('before-input-event', (e, i) => {
-    if (i.type !== 'keyDown' || !i.meta || i.control) return;
+    if (i.type !== 'keyDown') return;
+    const page = !MAC && i.alt && !i.control && !i.shift && shellOf(win)?.page.webContents;
+    if (page && i.key === 'ArrowLeft') { e.preventDefault(); return page.navigationHistory.goBack(); }
+    if (page && i.key === 'ArrowRight') { e.preventDefault(); return page.navigationHistory.goForward(); }
+    if (MAC ? !i.meta || i.control : !i.control || i.meta) return;
     const key = i.shift ? (i.alt ? '' : 'Shift+Cmd+' + i.code.replace('Key', '')) : i.alt ? (i.code === 'KeyI' ? 'Alt+Cmd+I' : '') : 'Cmd+' + i.key.toUpperCase();
     if (key === 'Cmd+N') { e.preventDefault(); return void openWindow(home()); }
     const id = Object.keys(COMMANDS).find((c) => COMMANDS[c][1] === key);
@@ -436,7 +450,7 @@ function wireKeys(wc, win) {
 function buildMenu() {
   const item = (id) => {
     const [label, accelerator, run] = COMMANDS[id];
-    return { label, accelerator, click: () => { const t = target(); if (t && allowed(id, t)) run(t); } };
+    return { label, accelerator: accelerator.replace('Cmd', 'CmdOrCtrl'), click: () => { const t = target(); if (t && allowed(id, t)) run(t); } };
   };
   const sep = { type: 'separator' };
   Menu.setApplicationMenu(Menu.buildFromTemplate([
@@ -444,7 +458,7 @@ function buildMenu() {
       { label: 'Show or Hide', accelerator: TOGGLE, registerAccelerator: false, click: toggle },
       sep, { role: 'quit' }] },
     { label: 'File', submenu: [
-      { label: 'New Window', accelerator: 'Cmd+N', click: () => openWindow(home()) },
+      { label: 'New Window', accelerator: 'CmdOrCtrl+N', click: () => openWindow(home()) },
       item('address'), item('print'), item('close')] },
     { role: 'editMenu' },
     { label: 'View', submenu: [item('back'), item('forward'), item('home'), item('reload'), sep, item('find'), sep,
@@ -464,7 +478,7 @@ function wirePage(wc, win) {
     }
     // Real pop-ups (sign-in windows) must stay linked to the page that opened them.
     if (disposition === 'new-window') {
-      return { action: 'allow', overrideBrowserWindowOptions: { fullscreenable: false, alwaysOnTop: true } };
+      return { action: 'allow', overrideBrowserWindowOptions: { fullscreenable: false, alwaysOnTop: true, autoHideMenuBar: true } };
     }
     if (/^https?:/.test(url)) {
       if (disposition === 'background-tab') openWindow(url);
@@ -537,7 +551,7 @@ function wirePermissions() {
       answers.set(key, response === 0);
     }
     let yes = answers.get(key);
-    if (yes && permission === 'media') {
+    if (yes && MAC && permission === 'media') {
       for (const t of d.mediaTypes || []) {
         yes = yes && await systemPreferences.askForMediaAccess(t === 'video' ? 'camera' : 'microphone');
       }
@@ -557,7 +571,7 @@ process.on('uncaughtException', (e) => {
 const reveal = () => { if (app.isReady()) last ? last.win.show() : openWindow(); };
 app.on('second-instance', reveal);
 app.on('activate', reveal);
-app.on('window-all-closed', () => {}); // stay in the Dock, like other Mac apps
+app.on('window-all-closed', () => { if (!MAC) app.quit(); }); // a Mac app stays in the Dock
 app.on('before-quit', () => { if (last) remember(last); writeState(); });
 app.whenReady().then(async () => {
   readState();
