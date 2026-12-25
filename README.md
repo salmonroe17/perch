@@ -37,7 +37,8 @@ then open `Perch.exe` in the folder. If Windows warns you, choose **More info**,
 then **Run anyway**.
 
 These warnings appear because Perch isn't signed with a paid developer certificate.
-To update, quit Perch and replace it with the new download. Your settings are kept.
+When a newer version is out, a download button appears on the toolbar. Press it, quit Perch,
+then replace it with the new download. Your settings are kept.
 
 On Windows, use Ctrl wherever a Mac shortcut uses Cmd. Some games that take over
 the whole screen may still cover Perch; running them in borderless mode helps.

@@ -74,12 +74,12 @@ function arrange() {
   const more = () => acts.length < all.length || extensionsIn('menu').length > 0;
   const moreMarks = () => shows('bookmarks') && (marks.length < d.marks.length || (d.groupMarks && canAdd(d)));
   const others = ['messenger', 'youtube'].filter(shows);
-  const places = { back: d.side !== 'messenger' && shows('back'), forward: d.side !== 'messenger' && shows('forward'), url: !aside && shows('url'), settings: shows('settings') };
+  const places = { back: d.side !== 'messenger' && shows('back'), forward: d.side !== 'messenger' && shows('forward'), url: !aside && shows('url'), settings: shows('settings'), update: !!d.update.version && shows('update') }; // only there when there is one
   const add = () => canAdd(d) && !moreMarks();
   const line = () => marks.length > 0 || moreMarks() || add();
   // Each button takes 32, the line 13, the address field 64, each side 28.
   const width = () => 20 + (others.length ? 34 + 28 * others.length : 0) + 64 * places.url + 13 * line()
-    + 32 * (places.back + places.forward + places.settings + acts.length + marks.length + more() + moreMarks() + add() + Math.min(extensionsIn('bar').length, 3));
+    + 32 * (places.back + places.forward + places.settings + places.update + acts.length + marks.length + more() + moreMarks() + add() + Math.min(extensionsIn('bar').length, 3));
   while (width() > innerWidth && (acts.length || marks.length)) (acts.length ? acts : marks).pop();
   for (const id of ACTIONS) $(id).hidden = !acts.includes(id);
   for (const id in places) $(id).hidden = !places[id];
@@ -170,7 +170,15 @@ function draw(d) {
     b.oncontextmenu = (e) => { e.preventDefault(); perch.send('mark-menu', i); };
     return b;
   }));
+  drawUpdate(d.update);
   if (open) showMenu(open, true);
+}
+// Lit up, so it stands out, and filling from the left while it downloads.
+function drawUpdate({ version, state, done }) {
+  icon($('update'), state === 'ready' ? 'folder-open' : 'download-simple');
+  label($('update'), { new: `Download Perch ${version}`, busy: `Downloading Perch ${version}: ${done}%`,
+    ready: `Perch ${version} is in your Downloads`, failed: `Perch ${version} didn\u2019t download. Try again` }[state]);
+  $('update').style.backgroundImage = state === 'busy' ? `linear-gradient(90deg, color-mix(in srgb, currentColor 35%, transparent) ${done}%, transparent ${done}%)` : '';
 }
 $('fold').onclick = () => perch.send('fold');
 for (const id of ['close', 'minimize', 'fill']) $(id).onclick = () => perch.send(id);
@@ -185,6 +193,7 @@ $('more').onclick = () => toggleMenu('actions');
 $('history').onclick = () => toggleMenu('history');
 $('incognito').onclick = () => perch.send('incognito');
 $('more-marks').onclick = () => toggleMenu('marks');
+$('update').onclick = () => perch.send('update');
 $('settings').onclick = () => perch.send('settings');
 $('add').onclick = () => perch.send('add');
 $('home').onclick = () => perch.send('home');

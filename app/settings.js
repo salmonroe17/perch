@@ -5,7 +5,7 @@ const ITEMS = [['messenger', 'Messenger', 'messenger-logo'], ['youtube', 'YouTub
   ['home', 'Home', 'house', true], ['url', 'Address', 'globe'], ['pin', 'Float on top', 'push-pin-fill', true], ['sidebar', 'Sidebar', 'sidebar-simple', true], ['mute', 'Mute other apps', 'headphones', true],
   ['ads', 'Ad blocker', 'shield-check', true], ['popups', 'Pop-up blocker', 'prohibit', true], ['chat', 'Hide chat', 'chat-circle', true],
   ['history', 'History', 'clock-counter-clockwise', true], ['incognito', 'Incognito', 'detective', true],
-  ['bookmarks', 'Bookmarks', 'bookmarks-simple'], ['add', 'Add bookmark', 'plus'], ['settings', 'Settings', 'gear-six']];
+  ['bookmarks', 'Bookmarks', 'bookmarks-simple'], ['add', 'Add bookmark', 'plus'], ['update', 'New version', 'download-simple'], ['settings', 'Settings', 'gear-six']];
 const PLACES = [['bar', 'Toolbar'], ['menu', 'Dropdown'], ['off', 'Hidden']];
 let items = ITEMS; // with the extensions, once they are known
 function drawItems(extensions) {

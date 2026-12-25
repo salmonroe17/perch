@@ -60,6 +60,8 @@ that YouTube still plays, live and not.
 - Icons are Phosphor. Every view is a process (about 70 MB); make few.
 - The sidebar is drawn in `strip.html` itself (`sidebar.js`), so it costs no
   process. `scores.js` gets the scores from ESPN's free, undocumented scoreboard.
+- `update.js` asks GitHub for the newest release at launch and every six hours.
+  Perch can't replace itself: that needs a paid Apple certificate.
 - Raise Electron's version in `package.json` now and then for security fixes,
   then run `./build.sh setup`.
 

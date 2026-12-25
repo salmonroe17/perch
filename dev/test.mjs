@@ -42,7 +42,7 @@ for (const [text, want] of [['/watch/miami-heat-v-boston-celtics-401909098', 'MI
 }
 ok('NBA games are recognised in links and titles, and nothing else is');
 
-let icons = false, asked = 0, broken = false;
+let icons = false, version = '0.0.1', failing = false, asked = 0, broken = false;
 const server = http.createServer((q, r) => {
   r.setHeader('content-type', 'text/html');
   // A stream page: the video and its chat are both inside an embedded frame.
@@ -56,6 +56,14 @@ const server = http.createServer((q, r) => {
   if (q.url === '/talk') return r.end('<script>setTimeout(() => { document.body.innerHTML = "<input placeholder=\'Type here to send a message\'>"; }, 900)</script>');
   if (q.url === '/messages/') return r.end('<title>Messenger</title><style>:root{--header-height:56px}</style><div role=banner>Facebook</div><h1 id=talk>Chats</h1><a id=out target=_blank href="/l.php?u=' + encodeURIComponent(base + '/from-messenger') + '">link</a><a id=feed href="/somebody">person</a>');
   if (q.url.startsWith('/tube')) return r.end('<title>Tube</title><video id=v width=200 height=100></video><div id=live-chat>chat</div><a id=in href="/tube2">video</a><a id=away target=_blank href="/redirect?q=' + encodeURIComponent(base + '/from-tube') + '">site</a>');
+  if (q.url === '/updates/latest') return r.end(JSON.stringify({ tag_name: 'v' + version, assets: [{ name: 'Perch-Mac.zip' }, { name: 'Perch-Windows.zip' }] }));
+  if (q.url.startsWith('/updates/v9.10.0/Perch-')) {
+    if (failing) return r.writeHead(404).end('gone');
+    r.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': 400000 });
+    if (q.method === 'HEAD') return r.end();
+    r.write(Buffer.alloc(200000));
+    return void setTimeout(() => r.end(Buffer.alloc(200000)), 1500);
+  }
   if (q.url === '/scores') {
     asked++;
     if (broken) return r.writeHead(500).end();
@@ -79,7 +87,7 @@ await new Promise((r) => server.on('listening', r));
 const base = `http://127.0.0.1:${server.address().port}`;
 fs.writeFileSync(path.join(data, 'window.json'), JSON.stringify({ url: base + '/start', groupMarks: false, bounds: { x: 200, y: 200, width: 520, height: 420 } }));
 
-const launch = () => _electron.launch({ executablePath: require(path.join(root, 'node_modules/electron')), args: [root, '--host-resolver-rules=MAP site.example 127.0.0.1, MAP tube.example 127.0.0.1'], env: { ...process.env, PERCH_DATA: data, PERCH_MESSENGER: base + '/messages/', PERCH_SCORES: base + '/scores', PERCH_YOUTUBE: base.replace('127.0.0.1', 'tube.example') + '/tube' } });
+const launch = () => _electron.launch({ executablePath: require(path.join(root, 'node_modules/electron')), args: [root, '--host-resolver-rules=MAP site.example 127.0.0.1, MAP tube.example 127.0.0.1'], env: { ...process.env, PERCH_DATA: data, PERCH_MESSENGER: base + '/messages/', PERCH_SCORES: base + '/scores', PERCH_UPDATES: base + '/updates', PERCH_YOUTUBE: base.replace('127.0.0.1', 'tube.example') + '/tube' } });
 let app = await launch();
 // Runs fn with { wc: page contents, box, win } in the app's main process.
 const main = (fn, arg) => app.evaluate(({ BrowserWindow, webContents, app, globalShortcut }, [src, arg]) => {
@@ -776,11 +784,14 @@ try {
   await bar("document.getElementById('pin').click()");
   await main(({ win }) => win.setBounds({ x: 260, y: 240, width: 620, height: 460 }));
   await wait(300);
+  const offered = await bar("!document.getElementById('update').hidden");
   // The red button closes the app with its last window.
   const gone = new Promise((r) => app.process().once('exit', r));
   await bar("setTimeout(() => document.getElementById('close').click(), 50); 0");
   await Promise.race([gone, wait(8000).then(() => { throw new Error('the red button did not close the app'); })]);
   ok('the red button closes the app');
+  assert.equal(offered, false); // nothing newer was out until now
+  version = '9.10.0';
   app = await launch();
   await until(async () => (await url()).endsWith('/home'), 'home page at start');
   assert.deepEqual(await main(({ win }) => win.getBounds()), { x: 260, y: 240, width: 620, height: 460 });
@@ -792,6 +803,32 @@ try {
   assert.ok((await rows()).some((t) => t.endsWith('/other-window')));
   await press('box', 'Escape');
   ok('size, place, page, bookmarks, history and the pin survive a restart');
+
+  // A newer version puts a button on the toolbar, which downloads it.
+  const button = () => bar("(() => { const b = document.getElementById('update'); return (b.hidden ? 'hidden ' : '') + b.dataset.tip; })()");
+  const folder = path.join(data, 'got');
+  fs.mkdirSync(folder);
+  await app.evaluate(({ app, shell }, f) => { app.setPath('downloads', f); globalThis.shownFile = null; shell.showItemInFolder = (x) => { globalThis.shownFile = x; }; }, folder);
+  assert.equal(await button(), 'Download Perch 9.10.0');
+  await shot('update.png');
+  failing = true;
+  await bar("document.getElementById('update').click()");
+  await until(async () => (await button()).endsWith('Try again'), 'a failed download says so');
+  failing = false;
+  await bar("document.getElementById('update').click()");
+  await until(async () => (await button()) === 'Downloading Perch 9.10.0: 50%', 'the download shows how far it is');
+  await shot('update-busy.png');
+  await until(async () => (await button()).endsWith('is in your Downloads'), 'downloaded');
+  await shot('update-ready.png');
+  const got = path.join(folder, 'Perch-9.10.0.zip');
+  assert.equal(fs.statSync(got).size, 400000);
+  assert.equal(await app.evaluate(() => globalThis.shownFile), got);
+  if (!WIN) await until(async () => execFileSync('/usr/bin/xattr', ['-p', 'com.apple.quarantine', got], { encoding: 'utf8' }).includes('Perch'), 'marked as from the internet');
+  await bar("document.getElementById('messenger').click()");
+  await until(async () => (await bar("document.getElementById('messenger').getAttribute('aria-pressed')")) === 'true' && !(await button()).startsWith('hidden'), 'there on every side');
+  await bar("document.getElementById('browser').click()");
+  await wait(300);
+  ok('a newer version is offered on the toolbar and downloads');
 
   await main(({ wc }) => { wc.loadURL('http://127.0.0.1:1/').catch(() => {}); });
   await until(async () => (await url()).includes('error.html'), 'error page');

@@ -14,6 +14,7 @@ const popups = require('./popups');
 const scores = require('./scores');
 const sides = require('./sides');
 const { THEMES, themeOf } = require('./themes');
+const update = require('./update');
 
 const MAC = process.platform === 'darwin';
 // A panel can sit over full-screen apps on a Mac; Windows has no such kind.
@@ -27,7 +28,7 @@ const SLIDE = 220; // milliseconds; strip.html uses the same
 const MAX_BOOKMARKS = 40;
 const MAX_PINNED = 3; // bookmarks on the toolbar itself; the rest are in its dropdown
 const ACTIONS = ['home', 'pin', 'sidebar', 'mute', 'ads', 'popups', 'chat', 'history', 'incognito']; // buttons that can move into a dropdown
-const HIDEABLE = ['messenger', 'youtube', 'back', 'forward', 'url', ...ACTIONS, 'bookmarks', 'add', 'settings'];
+const HIDEABLE = ['messenger', 'youtube', 'back', 'forward', 'url', ...ACTIONS, 'bookmarks', 'add', 'update', 'settings'];
 const EXTENSION = /^ext:[a-p]{32}$/; // each extension's button is placed like the others
 const placedIn = (list, known) => (Array.isArray(list) ? [...known.filter((id) => list.includes(id)), ...new Set(list.filter((id) => EXTENSION.test(id)))] : []);
 const BOX = { width: 584, height: 68 };
@@ -360,7 +361,7 @@ function openWindow(url, ses = null) {
   shell.draw = () => {
     if (win.isDestroyed()) return;
     win.webContents.send('draw', {
-      open: state.toolbar !== false, ads: state.blockAds !== false, muted, chatOff: chatOff(shell), onTop: onTop(), filled: isFilled(win), ...toolbarChoices(), theme: themeOf(state.theme)?.css || null, popupsBlocked: popupsBlocked(), tab: front(shell).webContents.id, side: shell.side, unread: unread.size > 0, sidebarOn: !!state.sidebar, sidebar: !!state.sidebar && !shell.full, scoresOpen: state.scoresOpen !== false, scores: scores.now, extensions: seenByExtensions(shell) ? extensions.ids() : [], incognito: !!shell.private, dark: shell.dark,
+      open: state.toolbar !== false, ads: state.blockAds !== false, muted, chatOff: chatOff(shell), onTop: onTop(), filled: isFilled(win), ...toolbarChoices(), theme: themeOf(state.theme)?.css || null, popupsBlocked: popupsBlocked(), tab: front(shell).webContents.id, side: shell.side, unread: unread.size > 0, sidebarOn: !!state.sidebar, sidebar: !!state.sidebar && !shell.full, scoresOpen: state.scoresOpen !== false, scores: scores.now, update: update.now, extensions: seenByExtensions(shell) ? extensions.ids() : [], incognito: !!shell.private, dark: shell.dark,
       address: addressOf(shell.page.webContents),
       canBack: front(shell).webContents.navigationHistory.canGoBack(), canForward: front(shell).webContents.navigationHistory.canGoForward(),
       marks: drawnMarks(), canAdd: bookmarks().length < MAX_BOOKMARKS,
@@ -592,6 +593,7 @@ strip('close', (shell) => {
 });
 strip('sidebar', () => setSidebar(!state.sidebar));
 strip('scores-open', () => { change({ scoresOpen: state.scoresOpen === false }); keepScores(); });
+strip('update', () => update.download(drawAll));
 strip('scores-refresh', () => scores.load(drawAll));
 strip('minimize', (shell) => shell.win.minimize());
 strip('fill', fill);
@@ -926,6 +928,8 @@ app.whenReady().then(async () => {
   });
   if (!last) openWindow();
   keepScores();
+  update.check(drawAll);
+  setInterval(() => update.check(drawAll), 6 * 60 * 60 * 1000);
   setTimeout(() => listenForMessages().catch(console.error), 4000); // after the page has had its start
   // Extensions a new copy comes with. One that fails (no internet, say) stays on
   // the list and is tried again at the next launch.
