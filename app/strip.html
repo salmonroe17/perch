@@ -25,6 +25,7 @@
   .row { display: contents; }
   #bar.two { height: 72px; flex-direction: column; align-items: stretch; }
   #bar.two .row { height: 32px; display: flex; align-items: center; gap: 4px; }
+  #bar.typing:not(.two) .row + .row { display: none; } /* the address field takes their room */
   #bar.two #settings { margin-left: auto; }
   #bar { transition: opacity 220ms ease-in-out, transform 220ms ease-in-out; }
   #bar.shut { opacity: 0; transform: translateY(-10px); }

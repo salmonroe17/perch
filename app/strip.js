@@ -196,8 +196,15 @@ $('back').onclick = () => perch.send('back');
 $('forward').onclick = () => perch.send('forward');
 $('reload').onclick = () => perch.send('reload');
 perch.onType(() => { $('url').focus(); $('url').select(); });
-$('url').onfocus = () => $('url').select();
-$('url').onblur = () => { $('url').value = address; };
+// While an address is typed, its field covers the buttons to its right.
+function typing(on) {
+  const field = $('url'), before = field.offsetWidth;
+  $('bar').classList.toggle('typing', on);
+  const grew = field.offsetWidth - before;
+  if (grew > 0 && !matchMedia('(prefers-reduced-motion: reduce)').matches) field.animate([{ marginRight: grew + 'px' }, { marginRight: 0 }], { duration: 180, easing: 'ease-out' });
+}
+$('url').onfocus = () => { $('url').select(); typing(true); };
+$('url').onblur = () => { $('url').value = address; typing(false); };
 $('url').onkeydown = (e) => {
   if (e.isComposing) return;
   if (e.key === 'Enter' && $('url').value.trim()) { perch.send('type', $('url').value); $('url').blur(); }

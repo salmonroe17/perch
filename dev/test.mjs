@@ -144,11 +144,15 @@ try {
   assert.equal(await field(), base + '/start');
   assert.deepEqual(await bar("[back.disabled, forward.disabled]"), [true, true]);
   await press('page', 'l', ['meta']);
+  const room = () => bar("[Math.round(innerWidth - document.getElementById('url').getBoundingClientRect().right), document.getElementById('settings').offsetWidth].join()");
   await until(() => bar("document.activeElement.id === 'url'"), 'address field focus');
+  await until(async () => (await room()) === '8,0', 'the field covers the buttons on its right');
+  await shot('typing.png');
   assert.equal(await main(({ box }) => !!box?.getVisible()), false);
   await bar(`document.getElementById('url').value = ${JSON.stringify(base.replace('http://127.0.0.1', 'localhost') + '/field')}`);
   await barKey('Enter');
   await until(async () => (await url()).endsWith('/field') && (await field()).endsWith('/field'), 'toolbar address');
+  assert.match(await room(), /^\d{3},28$/); // and gives the room back
   await until(() => bar("!back.disabled"), 'back enabled');
   await bar("document.getElementById('back').click()");
   await until(async () => (await url()) === base + '/start' && await bar("back.disabled && !forward.disabled"), 'back button');

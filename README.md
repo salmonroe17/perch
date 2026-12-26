@@ -6,7 +6,7 @@ including full-screen apps. Made for watching basketball while you do something 
 [![Download for Mac](https://img.shields.io/github/v/release/salmonroe17/perch?style=for-the-badge&label=Download%20for%20Mac&color=6a2be0&cacheSeconds=300)](https://github.com/salmonroe17/perch/releases/latest/download/Perch-Mac.zip)
 [![Download for Windows](https://img.shields.io/github/v/release/salmonroe17/perch?style=for-the-badge&label=Download%20for%20Windows&color=6a2be0&cacheSeconds=300)](https://github.com/salmonroe17/perch/releases/latest/download/Perch-Windows.zip)
 
-![Perch showing a web page, with live NBA scores in the sidebar](docs/images/window.png)
+![Perch showing a web page, with live scores in the sidebar](docs/images/window.png)
 
 - Blocks ads, pop-ups and forced redirects
 - Hides a site's chat and gives the space to the video
@@ -23,6 +23,10 @@ including full-screen apps. Made for watching basketball while you do something 
 </p>
 <p>
   <img src="docs/images/settings-toolbar.png" width="48%" alt="Settings: choosing what the toolbar shows">
+  <img src="docs/images/settings-sites.png" width="48%" alt="Settings: adding a site beside Messenger and YouTube">
+</p>
+<p>
+  <img src="docs/images/settings-sidebar.png" width="48%" alt="Settings: choosing leagues and the sidebar's position">
   <img src="docs/images/settings-theme.png" width="48%" alt="Settings: choosing a theme">
 </p>
 
