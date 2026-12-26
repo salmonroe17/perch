@@ -8,14 +8,26 @@ including full-screen apps. Made for watching basketball while you do something 
 
 ![Perch showing a web page, with live scores in the sidebar](docs/images/window.png)
 
-- Blocks ads, pop-ups and forced redirects
-- Hides a site's chat and gives the space to the video
-- Mutes every other app on your computer
-- Switches between the browser, Facebook Messenger, YouTube and any sites you add with one click
-- Shows live scores in a sidebar: NBA, or the leagues you pick
-- History that marks NBA games, and an incognito mode that forgets everything when you leave it
-- Runs Chrome extensions, though not every one works fully
-- A toolbar that folds away, with themes, app icons and your choice of buttons and bookmarks
+## One click away
+
+The buttons that matter most sit right on the toolbar:
+
+| Button | What it's for | How it helps |
+| :-: | --- | --- |
+| <img src="docs/images/icons/pin.svg" width="40" alt=""> | **Stay on top** | Keeps Perch above everything, even full-screen apps. Turn it off and it acts like a normal window. |
+| <img src="docs/images/icons/popups.svg" width="40" alt=""> | **Block new tabs and windows** | Stops links and ads from opening anything new. On streaming sites this helps the most. |
+| <img src="docs/images/icons/ads.svg" width="40" alt=""> | **Block ads** | An ad blocker is built in, with nothing to install. |
+| <img src="docs/images/icons/mute.svg" width="40" alt=""> | **Mute other apps** | Silences every other app on your computer, so you only hear the game. |
+| <img src="docs/images/icons/chat.svg" width="40" alt=""> | **Hide chat** | Hides a site's chat and gives the space to the video. |
+| <img src="docs/images/icons/sidebar.svg" width="40" alt=""> | **Show live scores** | Opens a sidebar with NBA scores, or the leagues you pick. |
+
+### Switch between your quick apps
+
+<img src="docs/images/icons/switch.svg" width="120" alt="The browser, Messenger and YouTube buttons">
+
+Jump between the browser, Messenger and YouTube with one click. **Make it yours** in
+Settings, then Sites: add any website, pick its icon, change the order, or hide the
+ones you don't use.
 
 <p>
   <img src="docs/images/messenger.png" width="48%" alt="Messenger in Perch, at Facebook's sign-in page">
@@ -29,6 +41,12 @@ including full-screen apps. Made for watching basketball while you do something 
   <img src="docs/images/settings-sidebar.png" width="48%" alt="Settings: choosing leagues and the sidebar's position">
   <img src="docs/images/settings-theme.png" width="48%" alt="Settings: choosing a theme">
 </p>
+
+### Also in Perch
+
+- History that marks NBA games, and an incognito mode that forgets everything when you leave it
+- Chrome extensions, though not every one works fully
+- A toolbar that folds away, with themes, app icons and your choice of buttons and bookmarks
 
 ## Installing
 
