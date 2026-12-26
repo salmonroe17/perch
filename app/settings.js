@@ -160,7 +160,7 @@ $('add-site').onsubmit = async (e) => {
   if (!$('site-url').value.trim()) return;
   if (picks.length >= known.maxSites) return say(`The switch holds up to ${known.maxSites}. Remove one first.`);
   const url = await perch.readSite($('site-url').value);
-  if (!url) return say('That isn\u2019t a web address. Try something like twitch.tv');
+  if (!url) return say('That isn\u2019t a web address. Try something like reddit.com');
   const word = new URL(url).hostname.replace(/^www\./, '').split('.').slice(0, -1).at(-1) || new URL(url).hostname;
   const id = 'site-' + Math.random().toString(36).slice(2, 10);
   picks.push({ id, name: word[0].toUpperCase() + word.slice(1), icon: SITE_ICONS.includes(word + '-logo') ? word + '-logo' : 'globe', url });

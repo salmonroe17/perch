@@ -23,10 +23,10 @@ The buttons that matter most sit right on the toolbar:
 
 ### Switch between your quick apps
 
-<img src="docs/images/icons/switch.svg" width="120" alt="The browser, Messenger and YouTube buttons">
+<img src="docs/images/icons/switch.svg" width="160" alt="The browser, Messenger, YouTube and Twitch buttons">
 
-Jump between the browser, Messenger and YouTube with one click. **Make it yours** in
-Settings, then Sites: add any website, pick its icon, change the order, or hide the
+Jump between the browser, Messenger, YouTube and Twitch with one click. **Make it yours**
+in Settings, then Sites: add any website, pick its icon, change the order, or hide the
 ones you don't use.
 
 <p>
@@ -99,12 +99,12 @@ Perch needs that to silence them, and never records anything.
 - The pin button turns floating off, so Perch acts like a normal window.
 - In Settings, anything on the toolbar can be moved to its dropdown or hidden, and
   the toolbar can have two rows.
-- Settings, then Sites, adds any website beside Messenger and YouTube, with the icon
+- Settings, then Sites, adds any website beside the ones already there, with the icon
   you pick. Each one uses memory once you open it.
 - Settings, then Sidebar, picks the leagues whose scores show (NBA, NFL, NHL, MLB,
   soccer and more) and puts the sidebar on the left, right or bottom.
 - Messenger is Facebook's messages page, so you sign in with your Facebook account.
-- You stay signed in to Messenger, YouTube and other sites after closing Perch.
+- You stay signed in to Messenger, YouTube, Twitch and other sites after closing Perch.
 - Scores come from ESPN and refresh every 20 seconds during games, only while
   the sidebar is open.
 - Copy-protected streams, such as Netflix, don't play.

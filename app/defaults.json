@@ -1,6 +1,12 @@
 {
   "home": "https://fmhy.net/video#live-sports",
   "start": "home",
+  "sites": [
+    { "id": "browser" },
+    { "id": "messenger" },
+    { "id": "youtube" },
+    { "id": "site-twitch", "name": "Twitch", "icon": "twitch-logo", "url": "https://www.twitch.tv" }
+  ],
   "bookmarks": [
     {
       "url": "https://strmcrnr.st/",

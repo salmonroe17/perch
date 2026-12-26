@@ -32,6 +32,7 @@ try {
   await until(async () => saved().toAdd.length === 0, 'extensions ticked off');
   assert.equal(saved().home, want.home);
   assert.deepEqual(saved().bookmarks, want.bookmarks);
+  await until(async () => (await bar("[...document.querySelectorAll('#sides button')].map((b) => b.dataset.tip).join()")) === 'Browser,Messenger,YouTube,Twitch', 'the switch');
   await until(() => bar("!document.getElementById('more-marks').hidden && !document.querySelector('#marks button')"), 'bookmarks under one icon');
   await new Promise((r) => setTimeout(r, 500));
   await bar("document.getElementById('more-marks').click()");
