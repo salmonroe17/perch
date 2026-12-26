@@ -1,7 +1,7 @@
 # Perch
 
 A Mac and Windows app: a browser window that floats above everything, including
-full-screen apps, with Messenger and YouTube beside it. No tabs, one toolbar. Mainly for
+full-screen apps, with Messenger, YouTube and added sites beside it. No tabs, one toolbar. Mainly for
 watching basketball. Built on Electron; shares nothing with Google Chrome.
 
 ## Where things live
@@ -55,7 +55,7 @@ that YouTube still plays, live and not.
   applies them, so uBlock Origin Lite can't block requests. Ours does.
 - Pages cover anything the toolbar draws below itself, so tooltips are windows.
 - `shell.page` is the web page, `front(shell)` whichever of it,
-  Messenger and YouTube shows. Those two are described in `sides.js`.
+  Messenger and YouTube shows. Those two, and any site a person adds, are described in `sides.js`.
 - No Widevine: copy-protected streams don't play (checked December 2026).
 - The ad lists skip localhost; test hiding on another host name.
 - Icons are Phosphor. Every view is a process (about 70 MB); make few.

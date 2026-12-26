@@ -23,14 +23,14 @@ const home = () => state.home || 'https://www.google.com/';
 const TOGGLE = 'Alt+Shift+Space';
 const stripHeight = () => (state.windowButtons === false ? 16 : 28); // the bar the window is dragged by
 const toolbarHeight = () => (state.twoRows ? 72 : 36); // extra height when the toolbar is open
-const SIDEBAR = 220; // width; strip.html uses the same
+const SIDEBAR = 220, SIDEBAR_LOW = 84; // its width, or its height along the bottom; strip.html uses the same
 const SLIDE = 220; // milliseconds; strip.html uses the same
 const MAX_BOOKMARKS = 40;
 const MAX_PINNED = 3; // bookmarks on the toolbar itself; the rest are in its dropdown
 const ACTIONS = ['reload', 'home', 'pin', 'sidebar', 'mute', 'ads', 'popups', 'chat', 'history', 'incognito']; // buttons that can move into a dropdown
 const HIDEABLE = ['messenger', 'youtube', 'back', 'forward', 'url', ...ACTIONS, 'bookmarks', 'add', 'update', 'settings'];
-const EXTENSION = /^ext:[a-p]{32}$/; // each extension's button is placed like the others
-const placedIn = (list, known) => (Array.isArray(list) ? [...known.filter((id) => list.includes(id)), ...new Set(list.filter((id) => EXTENSION.test(id)))] : []);
+const ADDED = /^(ext:[a-p]{32}|site-[a-z0-9]{1,16})$/; // extensions and added sites are placed like the other buttons
+const placedIn = (list, known) => (Array.isArray(list) ? [...known.filter((id) => list.includes(id)), ...new Set(list.filter((id) => ADDED.test(id)))] : []);
 const BOX = { width: 584, height: 68 };
 const MENU = { width: 264, wide: 440, row: 34, around: 36, most: 12 }; // sizes from box.html
 const file = (name) => path.join(__dirname, name);
@@ -188,8 +188,10 @@ function switchIncognito(shell) {
   shell.page.webContents.focus();
 }
 
-// ---------- Messenger and YouTube, beside the web page ----------
+// ---------- Messenger, YouTube and added sites, beside the web page ----------
 
+const sites = () => sides.list(state.sites);
+const siteOf = (id) => sites().find((s) => s.id === id);
 const front = (shell) => (shell && (shell.sides[shell.side] || shell.page));
 // Extensions act on whichever page shows, but never on an incognito one.
 const seenByExtensions = (shell) => !shell.private || shell.side !== 'browser';
@@ -203,9 +205,9 @@ function selectFront(shell, added) {
 }
 const pagesOf = (shell) => [shell.page, ...Object.values(shell.sides)].map((v) => v.webContents);
 function show(shell, side) {
-  if (!shell || shell.side === side || (side !== 'browser' && !Object.hasOwn(sides, side))) return;
+  if (!shell || shell.side === side || !siteOf(side)) return;
   closeBox(shell);
-  if (side !== 'browser') shell.sides[side] ||= newSide(shell, sides[side]); // made on first use
+  if (side !== 'browser') shell.sides[side] ||= newSide(shell, sides.open(siteOf(side))); // made on first use
   shell.full = false;
   front(shell).setVisible(false); // it goes on playing, but isn't drawn
   shell.side = side;
@@ -287,27 +289,35 @@ function newSide(shell, site) {
 
 // ---------- sidebar ----------
 
-const leastWidth = () => (state.sidebar ? 360 + SIDEBAR : 360);
+const sidebarSide = () => (['left', 'bottom'].includes(state.sidebarSide) ? state.sidebarSide : 'right');
+const leastWidth = () => (state.sidebar && sidebarSide() !== 'bottom' ? 360 + SIDEBAR : 360);
+const leastHeight = () => (state.sidebar && sidebarSide() === 'bottom' ? 160 + SIDEBAR_LOW : 160);
+// Windows too small for the sidebar grow.
+function makeRoom() {
+  for (const { win } of shells) {
+    win.setMinimumSize(leastWidth(), leastHeight());
+    const b = win.getBounds(), width = Math.max(b.width, leastWidth()), height = Math.max(b.height, leastHeight());
+    if ((width === b.width && height === b.height) || isFilled(win)) continue;
+    const area = screen.getDisplayMatching(b).workArea;
+    win.setBounds({ width, height, x: Math.max(area.x, Math.min(b.x, area.x + area.width - width)), y: Math.max(area.y, Math.min(b.y, area.y + area.height - height)) });
+  }
+}
 function setSidebar(on) {
   state.sidebar = on;
-  for (const { win } of shells) {
-    win.setMinimumSize(leastWidth(), 160);
-    const b = win.getBounds();
-    if (b.width >= leastWidth() || isFilled(win)) continue;
-    const area = screen.getDisplayMatching(b).workArea;
-    win.setBounds({ ...b, width: leastWidth(), x: Math.max(area.x, Math.min(b.x, area.x + area.width - leastWidth())) });
-  }
+  makeRoom();
   change({});
   keepScores();
 }
+const leagues = () => scores.known(Array.isArray(state.leagues) ? state.leagues : ['nba']);
+const scoresShut = () => (Array.isArray(state.scoresShut) ? state.scoresShut : state.scoresOpen === false ? ['nba'] : []); // before there were several
 // Asked for only while someone can see them.
 const drawAll = () => { for (const s of shells) s.draw(); };
-const scoresSeen = () => state.sidebar && state.scoresOpen !== false && [...shells].some(({ win }) => win.isVisible() && !win.isMinimized());
+const scoresSeen = () => state.sidebar && [...shells].some(({ win }) => win.isVisible() && !win.isMinimized());
 let scoreTimer;
 function keepScores() {
   if (!state.sidebar) { clearInterval(scoreTimer); scoreTimer = null; return; }
   scoreTimer ||= setInterval(keepScores, 20000);
-  if (scoresSeen() && scores.due()) scores.load(drawAll);
+  if (scoresSeen()) for (const id of leagues()) if (!scoresShut().includes(id) && scores.due(id)) scores.load(id, drawAll);
 }
 
 // `ses` is the incognito session, for a private window.
@@ -315,8 +325,9 @@ function openWindow(url, ses = null) {
   const bounds = savedBounds();
   if (last && !last.win.isDestroyed()) { bounds.x += 28; bounds.y += 28; }
   bounds.width = Math.max(bounds.width, leastWidth());
+  bounds.height = Math.max(bounds.height, leastHeight());
   const win = new BrowserWindow({
-    ...bounds, minWidth: leastWidth(), minHeight: 160, show: false,
+    ...bounds, minWidth: leastWidth(), minHeight: leastHeight(), show: false,
     webPreferences: { preload: file('strip-preload.js'), sandbox: false } /* our own page; the preload needs a module */,
     ...KIND, ...appicon.options(), frame: false, fullscreenable: false, title: 'Perch',
   });
@@ -330,17 +341,19 @@ function openWindow(url, ses = null) {
   const layout = (slide) => {
     const [w, h] = win.getContentSize();
     const top = shell.full ? 0 : stripHeight() + (state.toolbar !== false ? toolbarHeight() : 0);
-    const wide = w - (state.sidebar && !shell.full ? SIDEBAR : 0); // for the page
-    if (slide && top === shell.top && wide === shell.wide) return;
+    const side = state.sidebar && !shell.full && sidebarSide();
+    const x = side === 'left' ? SIDEBAR : 0, width = w - (side && side !== 'bottom' ? SIDEBAR : 0), bottom = h - (side === 'bottom' ? SIDEBAR_LOW : 0); // for the page
+    const place = [x, width, bottom].join();
+    if (slide && top === shell.top && place === shell.place) return;
     clearTimeout(settle);
     if (slide && top !== shell.top && !systemPreferences.getAnimationSettings().prefersReducedMotion) {
-      const height = h - Math.min(top, shell.top);
-      front(shell).setBounds({ x: 0, y: shell.top, width: wide, height });
-      front(shell).setBounds({ x: 0, y: top, width: wide, height }, { animate: { duration: SLIDE, easing: 'ease-in-out' } });
+      const height = bottom - Math.min(top, shell.top);
+      front(shell).setBounds({ x, y: shell.top, width, height });
+      front(shell).setBounds({ x, y: top, width, height }, { animate: { duration: SLIDE, easing: 'ease-in-out' } });
       settle = setTimeout(() => { if (!win.isDestroyed()) layout(); }, SLIDE + 20);
-    } else front(shell).setBounds({ x: 0, y: top, width: wide, height: h - top });
+    } else front(shell).setBounds({ x, y: top, width, height: bottom - top });
     shell.top = top;
-    shell.wide = wide;
+    shell.place = place;
     if (shell.menu) {
       const width = Math.min(shell.menu.wide ? MENU.wide : MENU.width, w), height = Math.min(Math.min(shell.menu.items.length, MENU.most) * MENU.row + MENU.around, h - top);
       return shell.box.setBounds({ x: Math.round(Math.max(0, Math.min(shell.menu.center - width / 2, w - width))), y: top, width, height });
@@ -360,7 +373,7 @@ function openWindow(url, ses = null) {
   shell.draw = () => {
     if (win.isDestroyed()) return;
     win.webContents.send('draw', {
-      open: state.toolbar !== false, strip: stripHeight(), bar: toolbarHeight(), ads: state.blockAds !== false, muted, chatOff: chatOff(shell), onTop: onTop(), filled: isFilled(win), ...toolbarChoices(), theme: themeOf(state.theme)?.css || null, popupsBlocked: popupsBlocked(), tab: front(shell).webContents.id, side: shell.side, unread: unread.size > 0, sidebarOn: !!state.sidebar, sidebar: !!state.sidebar && !shell.full, scoresOpen: state.scoresOpen !== false, scores: scores.now, update: update.now, extensions: seenByExtensions(shell) ? extensions.ids() : [], incognito: !!shell.private, dark: shell.dark,
+      open: state.toolbar !== false, strip: stripHeight(), bar: toolbarHeight(), ads: state.blockAds !== false, muted, chatOff: chatOff(shell), onTop: onTop(), filled: isFilled(win), ...toolbarChoices(), theme: themeOf(state.theme)?.css || null, popupsBlocked: popupsBlocked(), tab: front(shell).webContents.id, side: shell.side, sites: sites(), unread: unread.size > 0, sidebarOn: !!state.sidebar, sidebar: !!state.sidebar && !shell.full, sidebarSide: sidebarSide(), scoresShut: scoresShut(), scores: scores.list(leagues()), update: update.now, extensions: seenByExtensions(shell) ? extensions.ids() : [], incognito: !!shell.private, dark: shell.dark,
       address: addressOf(shell.page.webContents),
       canBack: front(shell).webContents.navigationHistory.canGoBack(), canForward: front(shell).webContents.navigationHistory.canGoForward(),
       marks: drawnMarks(), canAdd: bookmarks().length < MAX_BOOKMARKS,
@@ -591,9 +604,9 @@ strip('close', (shell) => {
   shell.win.close();
 });
 strip('sidebar', () => setSidebar(!state.sidebar));
-strip('scores-open', () => { change({ scoresOpen: state.scoresOpen === false }); keepScores(); });
+strip('scores-open', (_shell, id) => { change({ scoresShut: scoresShut().includes(id) ? scoresShut().filter((l) => l !== id) : scores.known([...scoresShut(), id]) }); keepScores(); });
 strip('update', () => update.download(drawAll));
-strip('scores-refresh', () => scores.load(drawAll));
+strip('scores-refresh', (_shell, id) => scores.load(id, drawAll));
 strip('minimize', (shell) => shell.win.minimize());
 strip('fill', fill);
 strip('side', show);
@@ -676,13 +689,13 @@ function siteColor(shell) {
   return { color, dark: red * 0.299 + green * 0.587 + blue * 0.114 < 150 };
 }
 function drawSettings() {
-  settings?.webContents.send('draw', { home: home(), start: state.start === 'home' ? 'home' : 'last', theme: themeOf(state.theme)?.id || 'site', themes: THEMES, icon: appicon.idOf(state.icon), icons: appicon.list(), ...toolbarChoices(), maxPinned: MAX_PINNED, marks: drawnMarks(), extensions: extensions.list(),
+  settings?.webContents.send('draw', { home: home(), start: state.start === 'home' ? 'home' : 'last', theme: themeOf(state.theme)?.id || 'site', themes: THEMES, icon: appicon.idOf(state.icon), icons: appicon.list(), ...toolbarChoices(), maxPinned: MAX_PINNED, marks: drawnMarks(), extensions: extensions.list(), sites: sites(), maxSites: sides.MOST, leagues: leagues(), allLeagues: scores.LEAGUES.map(({ id, name }) => ({ id, name })), sidebarSide: sidebarSide(),
     width: last ? last.win.getContentSize()[0] : 700, site: siteColor(last), canAdd: bookmarks().length < MAX_BOOKMARKS, update: update.now }); // for the preview
 }
 function openSettings() {
   if (settings) return settings.show();
   settings = new BrowserWindow({
-    width: 440, height: 720, minWidth: 360, minHeight: 320, minimizable: false, maximizable: false, fullscreenable: false, show: false,
+    width: 560, height: 720, minWidth: 360, minHeight: 320, minimizable: false, maximizable: false, fullscreenable: false, show: false,
     ...KIND, ...appicon.options(), title: 'Perch Settings', webPreferences: { preload: file('settings-preload.js') },
   });
   float(settings);
@@ -699,10 +712,11 @@ ipcMain.handle('apply-settings', (e, v) => {
   if (!url) return null;
   change({ home: url, start: v.start === 'home' ? 'home' : 'last', theme: themeOf(v.theme)?.id || 'site', icon: appicon.idOf(v.icon),
     unpinned: placedIn(v.unpinned, ACTIONS), hidden: placedIn(v.hidden, HIDEABLE), groupActions: !!v.groupActions, groupMarks: v.groupMarks !== false, windowButtons: v.windowButtons !== false, twoRows: !!v.twoRows,
+    sites: sides.list(v.sites), leagues: scores.known(Array.isArray(v.leagues) ? v.leagues : []), sidebarSide: String(v.sidebarSide),
     bookmarks: bookmarks().map((b) => Object.assign(b, { pinned: !!v.pinnedMarks?.includes(b.url) })) });
   appicon.use(state.icon, BrowserWindow.getAllWindows());
   // A hidden side is closed, not just out of sight.
-  for (const s of shells) for (const id of Object.keys(s.sides)) if (isHidden(id)) {
+  for (const s of shells) for (const id of Object.keys(s.sides)) if (isHidden(id) || !siteOf(id)) {
     if (s.side === id) show(s, 'browser');
     const view = s.sides[id];
     delete s.sides[id];
@@ -710,10 +724,14 @@ ipcMain.handle('apply-settings', (e, v) => {
     view.webContents.close();
   }
   if (state.sidebar && isHidden('sidebar')) setSidebar(false);
+  makeRoom();
+  keepScores();
   listenForMessages().catch(console.error);
   for (const s of shells) s.paint();
   return url;
 });
+// The address of a site someone wants in the switch, or null.
+ipcMain.handle('read-site', (e, text) => (fromSettings(e) ? toSite(String(text)) : null));
 ipcMain.on('open-store', (e) => { if (fromSettings(e)) openWindow(extensions.STORE); });
 ipcMain.on('extension-options', (e, id) => {
   const page = fromSettings(e) && extensions.list().find((x) => x.id === id)?.options;

@@ -43,6 +43,9 @@ for (const [text, want] of [['/watch/miami-heat-v-boston-celtics-401909098', 'MI
 ok('NBA games are recognised in links and titles, and nothing else is');
 
 let icons = false, version = '0.0.1', failing = false, asked = 0, broken = false;
+// A hockey game some days from now: only today's are shown.
+const soon = (days, state, period) => ({ date: new Date(Date.now() + days * 86400000).toISOString(), status: { period, displayClock: '2:22', type: { state, name: 'X', shortDetail: 'x' } },
+  competitions: [{ competitors: [{ homeAway: 'home', score: '3', team: { abbreviation: 'MTL', displayName: 'Canadiens' } }, { homeAway: 'away', score: '3', team: { abbreviation: 'TOR', displayName: 'Leafs' } }] }] });
 const server = http.createServer((q, r) => {
   r.setHeader('content-type', 'text/html');
   // A stream page: the video and its chat are both inside an embedded frame.
@@ -64,10 +67,11 @@ const server = http.createServer((q, r) => {
     r.write(Buffer.alloc(200000));
     return void setTimeout(() => r.end(Buffer.alloc(200000)), 1500);
   }
-  if (q.url === '/scores') {
+  if (q.url === '/scores/hockey/nhl/scoreboard') return r.end(JSON.stringify({ events: [soon(0, 'in', 4), soon(3, 'pre', 0)] }));
+  if (q.url === '/scores/basketball/nba/scoreboard') {
     asked++;
     if (broken) return r.writeHead(500).end();
-    const g = (state, name, detail, period, clock, a, b, x, y) => ({ date: '2026-12-26T01:00Z', status: { period, displayClock: clock, type: { state, name, shortDetail: detail } },
+    const g = (state, name, detail, period, clock, a, b, x, y) => ({ date: new Date().toISOString(), status: { period, displayClock: clock, type: { state, name, shortDetail: detail } },
       competitions: [{ competitors: [{ homeAway: 'home', score: y, team: { abbreviation: b, displayName: b } }, { homeAway: 'away', score: x, team: { abbreviation: a, displayName: a } }] }] });
     return r.end(JSON.stringify({ events: [g('in', 'STATUS_IN_PROGRESS', '9:03 - 3rd', 3, '9:03', 'BOS', 'TOR', '41', String(66 + asked)), g('in', 'STATUS_IN_PROGRESS', '', 6, '1:10', 'GS', 'NY', '120', '118'),
       g('in', 'STATUS_HALFTIME', 'Halftime', 2, '0.0', 'UTAH', 'SA', '50', '52'), g('post', 'STATUS_FINAL', 'Final/OT', 5, '0.0', 'NO', 'WSH', '101', '99'), g('pre', 'STATUS_SCHEDULED', 'x', 0, '0.0', 'LAL', 'PHI', '0', '0')] }));
@@ -85,9 +89,9 @@ const server = http.createServer((q, r) => {
 }).listen(0, '127.0.0.1');
 await new Promise((r) => server.on('listening', r));
 const base = `http://127.0.0.1:${server.address().port}`;
-fs.writeFileSync(path.join(data, 'window.json'), JSON.stringify({ url: base + '/start', groupMarks: false, bounds: { x: 200, y: 200, width: 520, height: 420 } }));
+fs.writeFileSync(path.join(data, 'window.json'), JSON.stringify({ url: base + '/start', groupMarks: false, sites: [{ id: 'messenger' }, { id: 'odd', url: 'https://site.example' }, { id: 'site-x', url: 'file:///etc/hosts' }], bounds: { x: 200, y: 200, width: 520, height: 420 } })); // sites that make no sense are left out
 
-const launch = () => _electron.launch({ executablePath: require(path.join(root, 'node_modules/electron')), args: [root, '--host-resolver-rules=MAP site.example 127.0.0.1, MAP tube.example 127.0.0.1'], env: { ...process.env, PERCH_DATA: data, PERCH_MESSENGER: base + '/messages/', PERCH_SCORES: base + '/scores', PERCH_UPDATES: base + '/updates', PERCH_YOUTUBE: base.replace('127.0.0.1', 'tube.example') + '/tube' } });
+const launch = () => _electron.launch({ executablePath: require(path.join(root, 'node_modules/electron')), args: [root, '--host-resolver-rules=MAP site.example 127.0.0.1, MAP tube.example 127.0.0.1'], env: { ...process.env, PERCH_DATA: data, PERCH_MESSENGER: base + '/messages/', PERCH_SCORES: base + '/scores/', PERCH_UPDATES: base + '/updates', PERCH_YOUTUBE: base.replace('127.0.0.1', 'tube.example') + '/tube' } });
 let app = await launch();
 // Runs fn with { wc: page contents, box, win } in the app's main process.
 const main = (fn, arg) => app.evaluate(({ BrowserWindow, webContents, app, globalShortcut }, [src, arg]) => {
@@ -497,25 +501,25 @@ try {
   await main(({ win }) => win.setSize(400, 420));
   assert.equal(asked, 0); // nothing is fetched before the sidebar is opened
   await bar("document.getElementById('sidebar').click()");
-  const games = () => bar("[...document.querySelectorAll('#games li')].map((l) => l.innerText.replace(/\\s+/g, ' ').trim())");
+  const games = () => bar("[...document.querySelectorAll('.games li')].map((l) => l.innerText.replace(/\\s+/g, ' ').trim())");
   await until(async () => (await games()).length === 5, 'scores');
   assert.deepEqual((await games()).slice(0, 4), ['BOS 41 TOR 67 Q3 9:03', 'GSW 120 NYK 118 2OT 1:10', 'UTA 50 SAS 52 Halftime', 'NOP 101 WAS 99 Final/OT']);
   assert.match((await games())[4], /^LAL PHI \d+:\d\d/);
   assert.deepEqual(await main(({ win, page }) => [win.getSize()[0], page.getBounds().width]), [580, 360]);
   await shot('sidebar.png');
-  await bar("document.getElementById('scores-refresh').click()");
+  await bar("document.querySelector('.scores-refresh').click()");
   await until(async () => (await games())[0].includes('TOR 68'), 'refreshed');
   broken = true;
-  await bar("document.getElementById('scores-refresh').click()");
-  await until(() => bar("document.getElementById('scores-note').offsetHeight > 0"), 'says when they did not load');
+  await bar("document.querySelector('.scores-refresh').click()");
+  await until(() => bar("document.querySelector('.scores-note').offsetHeight > 0"), 'says when they did not load');
   assert.equal((await games()).length, 5);
   broken = false;
-  await bar("document.getElementById('scores-refresh').click()");
-  await until(() => bar("document.getElementById('scores-note').offsetHeight === 0"), 'loads again');
-  await bar("document.getElementById('scores-toggle').click()");
-  await until(() => bar("!document.getElementById('games').offsetHeight && !document.getElementById('scores-refresh').offsetWidth"), 'section folded');
-  await bar("document.getElementById('scores-toggle').click()");
-  await until(() => bar("document.getElementById('games').offsetHeight > 0"), 'section open');
+  await bar("document.querySelector('.scores-refresh').click()");
+  await until(() => bar("document.querySelector('.scores-note').offsetHeight === 0"), 'loads again');
+  await bar("document.querySelector('.scores-toggle').click()");
+  await until(() => bar("!document.querySelector('.games').offsetHeight && !document.querySelector('.scores-refresh').offsetWidth"), 'section folded');
+  await bar("document.querySelector('.scores-toggle').click()");
+  await until(() => bar("document.querySelector('.games').offsetHeight > 0"), 'section open');
   await bar("document.getElementById('sidebar').click()");
   await until(() => main(({ win, page }) => page.getBounds().width === win.getSize()[0]), 'sidebar gone');
   await main(({ win }) => win.setSize(520, 420));
@@ -661,21 +665,83 @@ try {
   await prefs("document.getElementById('window-buttons').click(); document.getElementById('two-rows').click(); document.getElementById('apply').click()");
   await until(async () => (await pageTop()) === 64, 'one row again');
   ok('the toolbar can have two rows');
+  // The switch takes other sites, with a chosen icon, name and place.
+  const use = "document.getElementById('apply').click()";
+  await prefs("document.getElementById('site-url').value = 'not a site'; document.getElementById('add-site').requestSubmit()");
+  await until(() => prefs("/isn.t a web address/.test(document.getElementById('site-note').textContent)"), 'a bad address is refused');
+  await prefs(`document.getElementById('site-url').value = ${JSON.stringify(base.replace('127.0.0.1', 'site.example') + '/mine')}; document.getElementById('add-site').requestSubmit()`);
+  await until(() => prefs("document.querySelectorAll('#picker button').length > 30"), 'icons to pick from');
+  await prefs("document.getElementById('tab-sites').click()");
+  await wait(200);
+  capture(await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((w) => w.getTitle() === 'Perch Settings'); return { id: w.getMediaSourceId().split(':')[1], ...w.getBounds() }; }), path.join(shots, 'settings-icons.png'));
+  await prefs(`document.querySelector('#picker [title=hockey]').click(); const n = document.querySelector('#sites input[type=text]'); n.value = 'My site'; n.dispatchEvent(new Event('input', { bubbles: true })); document.querySelectorAll('#sites .up')[3].click(); 0`);
+  const switchIs = () => bar("[...document.querySelectorAll('#sides button')].map((b) => b.dataset.tip + ' ' + b.querySelector('use').getAttribute('href')).join()");
+  const plain = await switchIs();
+  assert.equal(await prefs("[...document.querySelectorAll('#sample .sides use')].map((u) => u.getAttribute('href')).join()"), '#globe,#messenger-logo,#hockey,#youtube-logo');
+  assert.equal(plain, 'Browser #globe,Messenger #messenger-logo,YouTube #youtube-logo');
+  await prefs(use);
+  await until(async () => (await switchIs()) === 'Browser #globe,Messenger #messenger-logo,My site #hockey,YouTube #youtube-logo', 'the added site');
+  const inMine = (code) => app.evaluate(({ webContents }, code) => { const w = webContents.getAllWebContents().find((x) => /site\.example.*\/mine/.test(x.getURL())); return w ? w.executeJavaScript(code, true) : null; }, code);
+  assert.equal(await inMine('1'), null); // not loaded until it is opened
+  await bar("document.querySelectorAll('#sides button')[2].click()");
+  await until(() => inMine("document.readyState === 'complete'"), 'the site opens');
+  await wait(300);
+  assert.equal(await bar("document.querySelectorAll('#sides button')[2].getAttribute('aria-pressed')"), 'true');
+  await shot('site.png');
+  await inMine(`location.href = ${JSON.stringify(base + '/from-mine')}; 0`);
+  await until(async () => (await url()).endsWith('/from-mine') && (await bar("document.getElementById('browser').getAttribute('aria-pressed')")) === 'true', 'its links elsewhere open in the browser');
+  await main(({ win }) => win.setSize(360, 420));
+  await until(() => bar('innerWidth === 360'), 'narrow');
+  await wait(200);
+  assert.ok(await fits(), 'four sites in the narrowest window');
+  await main(({ win }) => win.setSize(520, 420));
+  await prefs(`document.querySelectorAll('#sites .remove')[2].click(); ${use}`);
+  await until(async () => (await switchIs()) === plain, 'the site is gone');
+  assert.equal(await inMine('1'), null);
+  await goTo('/grid');
+  ok('any site can join the switch, with its own icon, name and place');
+  // The sidebar holds any leagues, on any side.
+  await prefs(`document.querySelector('#sports [value=nhl]').click(); document.querySelector('[name=sidebar-side][value=left]').click(); ${use}`);
+  await bar("document.getElementById('sidebar').click()");
+  await until(async () => (await bar("[...document.querySelectorAll('.scores-toggle')].map((t) => t.innerText.trim()).join()")) === 'NBA scores,NHL' && (await games()).length === 6, 'two leagues, today only');
+  assert.equal((await games())[5], 'TOR 3 MTL 3 OT 2:22');
+  const pageAt = () => main(({ win, page }) => { const b = page.getBounds(), [w, h] = win.getContentSize(); return [b.x, w - b.x - b.width, h - b.y - b.height].join(); });
+  await until(async () => (await pageAt()) === '220,0,0', 'on the left');
+  await wait(300);
+  await shot('sidebar-left.png');
+  await prefs(`document.querySelector('[name=sidebar-side][value=bottom]').click(); ${use}`);
+  await until(async () => (await pageAt()) === '0,0,84', 'along the bottom');
+  await wait(300);
+  assert.ok(await bar("(() => { const p = document.getElementById('sidebar-panel').getBoundingClientRect(); return p.bottom === innerHeight && p.height === 84 && document.querySelector('.games li').getBoundingClientRect().bottom <= innerHeight; })()"));
+  await shot('sidebar-bottom.png');
+  await bar("document.querySelector('.scores-toggle').click()");
+  await until(async () => (await bar("[...document.querySelectorAll('.games')].map((g) => g.offsetWidth > 0).join()")) === 'false,true', 'one league folds alone');
+  await bar("document.querySelector('.scores-toggle').click()");
+  await prefs(`for (const b of document.querySelectorAll('#sports :checked')) b.click(); ${use}`);
+  await until(() => bar("document.getElementById('no-sports').offsetWidth > 0"), 'says when no sport is picked');
+  await prefs(`document.querySelector('#sports [value=nba]').click(); document.querySelector('[name=sidebar-side][value=right]').click(); ${use}`);
+  await until(async () => (await pageAt()) === '0,220,0', 'on the right again');
+  await bar("document.getElementById('sidebar').click()");
+  await until(async () => (await pageAt()) === '0,0,0', 'closed');
+  await main(({ win }) => win.setSize(520, 420));
+  ok('the sidebar shows chosen leagues, on the left, right or bottom');
   // Every item can be hidden, and a hidden one is in no dropdown either.
-  const every = (place) => prefs(`for (const i of document.querySelectorAll('#actions [value=${place}]')) i.click(); document.getElementById('apply').click()`);
+  const every = (place) => prefs(`for (const i of document.querySelectorAll('#actions [value=${place}]')) i.click(); for (const i of document.querySelectorAll('#sites input[type=checkbox]:not(:disabled)')) if (i.checked !== ${place === 'bar'}) i.click(); document.getElementById('apply').click()`);
   await main(({ win }) => win.setSize(1200, 420));
   const seen2 = () => bar("[...document.querySelectorAll('#bar > .row > *, #sides > *')].filter((e) => e.offsetWidth && !['gap', 'sides'].includes(e.id)).map((e) => e.id).join()");
+  await until(() => bar('innerWidth > 1000'), 'wide');
+  await wait(200);
   const everything = await seen2();
   await every('off');
   await until(async () => (await seen2()) === 'browser' || (await seen2()) === '', 'an empty toolbar');
   assert.equal(await app.evaluate(({ webContents }) => webContents.getAllWebContents().filter((w) => /tube\.example|\/messages\/$/.test(w.getURL())).length), 0);
   await every('bar');
-  await until(async () => (await seen2()) === everything, 'everything back');
+  await until(async () => (await seen2()) === everything, 'everything back').catch(async (e) => { throw new Error(`${e.message}: ${await seen2()}, not ${everything}`); });
   const iconAt = () => prefs("[...document.querySelectorAll('#sample b')].find((b) => b.innerHTML.includes('#sidebar-simple')).previousElementSibling.innerHTML.includes('#detective') && document.querySelector('#sample b').getBoundingClientRect().width > 12");
   assert.equal(await iconAt(), true, 'the preview is in order and readable in a wide window');
   const places = await prefs("[...document.querySelectorAll('[role=tab]')].map((t) => { t.click(); return [t.id, [...document.querySelectorAll('[role=tabpanel]')].filter((p) => p.offsetHeight).length, document.querySelector('main').scrollWidth <= document.querySelector('main').clientWidth].join(); })");
-  assert.deepEqual(places, ['general', 'theme', 'toolbar', 'bookmarks', 'extensions'].map((t) => `tab-${t},1,true`));
-  for (const t of ['toolbar', 'bookmarks', 'theme', 'general']) {
+  assert.deepEqual(places, ['general', 'theme', 'toolbar', 'sites', 'sidebar', 'bookmarks', 'extensions'].map((t) => `tab-${t},1,true`));
+  for (const t of ['toolbar', 'sites', 'sidebar', 'bookmarks', 'theme', 'general']) {
     await prefs(`document.getElementById('tab-${t}').click()`);
     await wait(200);
     capture(await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((w) => w.getTitle() === 'Perch Settings'); return { id: w.getMediaSourceId().split(':')[1], ...w.getBounds() }; }), path.join(shots, `settings-${t}.png`));

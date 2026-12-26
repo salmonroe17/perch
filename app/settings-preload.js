@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld('perch', {
   onDraw: (fn) => ipcRenderer.on('draw', (_e, data) => fn(data)),
   onWidth: (fn) => ipcRenderer.on('width', (_e, width) => fn(width)),
   apply: (values) => ipcRenderer.invoke('apply-settings', values),
+  readSite: (text) => ipcRenderer.invoke('read-site', text),
   openStore: () => ipcRenderer.send('open-store'),
   openOptions: (id) => ipcRenderer.send('extension-options', id),
   removeExtension: (id) => ipcRenderer.send('remove-extension', id),

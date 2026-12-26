@@ -56,32 +56,48 @@
   #line { width: 1px; height: 18px; margin: 0 4px; background: currentColor; opacity: .3; flex: none; }
   #sides { display: flex; flex: none; border-radius: 8px; margin-right: 2px; background: color-mix(in srgb, currentColor 10%, transparent); }
   #gap { flex: 1; }
-  #messenger { position: relative; }
+  #sides button { position: relative; }
   #update { position: relative; }
   #messenger.new::after, #update.new::after { content: ''; position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: #ff3b30; box-shadow: 0 0 0 1.5px #fff; }
   #bar #messenger.new { opacity: 1; }
   #marks { display: flex; gap: 4px; }
   #marks img { width: 16px; height: 16px; flex: none; }
-  /* Its width is SIDEBAR in main.js. */
+  /* Its width is SIDEBAR in main.js, and its height at the bottom is SIDEBAR_LOW. */
   #sidebar-panel { position: absolute; right: 0; bottom: 0; width: 220px; box-sizing: border-box; padding: 6px 8px 12px; overflow-y: auto; scrollbar-width: thin;
     border-left: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
   #sidebar-panel h2 { display: flex; align-items: center; gap: 4px; margin: 0; font: 600 13px system-ui; }
-  #scores-toggle { flex: 1; justify-content: flex-start; gap: 8px; height: 32px; padding: 0 8px; }
-  #scores-toggle svg { width: 12px; height: 12px; transition: transform 160ms; }
-  #scores-toggle[aria-expanded=false] svg { transform: rotate(-90deg); }
-  #scores-refresh { width: 28px; height: 28px; }
-  #scores-refresh.busy svg { animation: turn 900ms linear infinite; }
+  .scores-toggle { flex: 1; justify-content: flex-start; gap: 8px; height: 32px; padding: 0 8px; }
+  .scores-toggle svg { width: 12px; height: 12px; transition: transform 160ms; }
+  .scores-toggle[aria-expanded=false] svg { transform: rotate(-90deg); }
+  .scores-refresh { width: 28px; height: 28px; }
+  .scores-refresh.busy svg { animation: turn 900ms linear infinite; }
   @keyframes turn { to { transform: rotate(1turn); } }
-  @media (prefers-reduced-motion: reduce) { #scores-toggle svg { transition: none; } #scores-refresh.busy svg { animation: none; opacity: .4; } }
-  #scores-note { margin: 6px 8px; opacity: .75; }
-  #games { list-style: none; margin: 0; padding: 0; }
-  #games li { display: flex; align-items: center; gap: 10px; padding: 8px; }
-  #games li + li { border-top: 1px solid color-mix(in srgb, currentColor 13%, transparent); }
-  #games li > div:first-child { flex: 1; display: grid; gap: 4px; }
+  @media (prefers-reduced-motion: reduce) { .scores-toggle svg { transition: none; } .scores-refresh.busy svg { animation: none; opacity: .4; } }
+  .scores-note { margin: 6px 8px; opacity: .75; }
+  .games { list-style: none; margin: 0; padding: 0; }
+  .games li { display: flex; align-items: center; gap: 10px; padding: 8px; }
+  .games li + li { border-top: 1px solid color-mix(in srgb, currentColor 13%, transparent); }
+  .games li > div:first-child { flex: 1; display: grid; gap: 4px; }
   .team { display: flex; align-items: center; gap: 8px; height: 22px; font-size: 13px; }
   .team img, .team i { width: 22px; height: 22px; flex: none; }
   .team b { flex: 1; font-weight: 600; }
   .team span { font-variant-numeric: tabular-nums; font-weight: 600; }
+  #sidebar-panel section + section { margin-top: 8px; }
+  #no-sports { margin: 8px; opacity: .75; }
+  #sidebar-panel.left { right: auto; left: 0; border-left: 0; border-right: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
+  /* Along the bottom, the games stand side by side. */
+  #sidebar-panel.bottom { width: auto; left: 0; height: 84px; padding: 0 8px; display: flex; align-items: center; overflow: auto hidden; border-left: 0; border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
+  .bottom section { display: flex; align-items: center; flex: none; }
+  .bottom section + section { margin: 0 0 0 8px !important; }
+  .bottom .scores-body:not([hidden]) { display: flex; align-items: center; }
+  .bottom .games { display: flex; }
+  .bottom .games li { width: 204px; box-sizing: border-box; padding: 8px 12px !important; }
+  .bottom .games li, .bottom .games li + li { border: 0; border-left: 1px solid color-mix(in srgb, currentColor 13%, transparent); }
+  .bottom .scores-toggle[aria-expanded=true] svg { transform: rotate(90deg); }
+  .bottom .scores-toggle[aria-expanded=false] svg { transform: rotate(-90deg); }
+  .bottom .scores-note { white-space: nowrap; }
+  body.left #sidebar svg { transform: scaleX(-1); }
+  body.bottom #sidebar svg { transform: rotate(90deg); }
   .when { width: 58px; flex: none; text-align: right; opacity: .8; font-variant-numeric: tabular-nums; }
 </style>
 <!-- Icons: Phosphor (MIT) -->
@@ -92,11 +108,7 @@
   <button id="fill"><svg><use/></svg></button>
 </div><button id="fold"><svg><use href="#caret-up"/></svg></button></div>
 <div id="bar" class="shut" hidden><div class="row">
-  <div id="sides">
-    <button id="browser" data-tip="Browser" aria-label="Browser"><svg><use href="#globe"/></svg></button>
-    <button id="messenger" data-tip="Messenger" aria-label="Messenger"><svg><use href="#messenger-logo"/></svg></button>
-    <button id="youtube" data-tip="YouTube" aria-label="YouTube"><svg><use href="#youtube-logo"/></svg></button>
-  </div>
+  <div id="sides"></div>
   <button id="back" data-tip="Back" aria-label="Back"><svg><use href="#arrow-left"/></svg></button>
   <button id="forward" data-tip="Forward" aria-label="Forward"><svg><use href="#arrow-right"/></svg></button>
   <button id="reload" data-tip="Refresh" aria-label="Refresh"><svg><use href="#arrow-clockwise"/></svg></button>
@@ -121,13 +133,11 @@
   <button id="update"><svg><use href="#download-simple"/></svg></button>
   <button id="settings" data-tip="Settings" aria-label="Settings"><svg><use href="#gear-six"/></svg></button>
 </div></div>
-<aside id="sidebar-panel" aria-label="Sidebar" hidden>
-  <section>
-    <h2><button id="scores-toggle" aria-controls="scores-body"><svg><use href="#caret-down"/></svg>NBA scores</button>
-      <button id="scores-refresh" data-tip="Refresh" aria-label="Refresh scores"><svg><use href="#arrow-clockwise"/></svg></button></h2>
-    <div id="scores-body"><p id="scores-note" role="status"></p><ul id="games"></ul></div>
-  </section>
-</aside>
+<aside id="sidebar-panel" aria-label="Sidebar" hidden><p id="no-sports">Pick sports in Settings.</p></aside>
+<template id="scores"><section>
+  <h2><button class="scores-toggle"><svg><use href="#caret-down"/></svg></button><button class="scores-refresh"><svg><use href="#arrow-clockwise"/></svg></button></h2>
+  <div class="scores-body"><p class="scores-note" role="status"></p><ul class="games"></ul></div>
+</section></template>
 <script src="fit.js"></script>
 <script src="strip.js"></script>
 <script src="sidebar.js"></script>

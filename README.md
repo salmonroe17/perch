@@ -11,8 +11,8 @@ including full-screen apps. Made for watching basketball while you do something 
 - Blocks ads, pop-ups and forced redirects
 - Hides a site's chat and gives the space to the video
 - Mutes every other app on your computer
-- Switches between the browser, Facebook Messenger and YouTube with one click
-- Shows live NBA scores in a sidebar
+- Switches between the browser, Facebook Messenger, YouTube and any sites you add with one click
+- Shows live scores in a sidebar: NBA, or the leagues you pick
 - History that marks NBA games, and an incognito mode that forgets everything when you leave it
 - Runs Chrome extensions, though not every one works fully
 - A toolbar that folds away, with themes, app icons and your choice of buttons and bookmarks
@@ -75,6 +75,10 @@ Perch needs that to silence them, and never records anything.
 - The pin button turns floating off, so Perch acts like a normal window.
 - In Settings, anything on the toolbar can be moved to its dropdown or hidden, and
   the toolbar can have two rows.
+- Settings, then Sites, adds any website beside Messenger and YouTube, with the icon
+  you pick. Each one uses memory once you open it.
+- Settings, then Sidebar, picks the leagues whose scores show (NBA, NFL, NHL, MLB,
+  soccer and more) and puts the sidebar on the left, right or bottom.
 - Messenger is Facebook's messages page, so you sign in with your Facebook account.
 - You stay signed in to Messenger, YouTube and other sites after closing Perch.
 - Scores come from ESPN and refresh every 20 seconds during games, only while

@@ -40,10 +40,11 @@ function menuItems(kind) {
     return [...drawn.marks.map((m, i) => ({ id: 'mark:' + i, label: m.title, image: m.icon, icon: 'globe', shown: shownMarks.has(i) })).filter((m) => !m.shown),
       ...(canAdd(drawn) ? [{ id: 'add', label: 'Bookmark this page', icon: 'plus' }] : [])];
   }
-  const items = actionsHere(drawn).filter((id) => $(id).hidden).map((id) => ({
+  const items = drawn.sites.filter(({ id }) => $(id).hidden && !drawn.hidden.includes(id)).map(({ id, name, icon }) => ({ id: 'side:' + id, label: name, icon }));
+  items.push(...actionsHere(drawn).filter((id) => $(id).hidden).map((id) => ({
     id, label: NAMES[id] || $(id).dataset.tip, icon: $(id).querySelector('use').getAttribute('href').slice(1),
     pressed: $(id).getAttribute('aria-pressed') === null ? null : $(id).getAttribute('aria-pressed') === 'true',
-  }));
+  })));
   const tucked = extensionsIn('menu');
   if (tucked.length) {
     for (const b of $('extensions').shadowRoot.querySelectorAll('.action')) {
@@ -57,7 +58,7 @@ function arrange() {
   const { sides, places, acts, marks, more, moreMarks, add, line } = fit(drawn, innerWidth);
   for (const id of ACTIONS) $(id).hidden = !acts.includes(id);
   for (const id in places) $(id).hidden = !places[id];
-  for (const id of ['messenger', 'youtube']) $(id).hidden = !sides.includes(id);
+  for (const { id } of drawn.sites) $(id).hidden = id !== 'browser' && !sides.includes(id);
   $('sides').hidden = !sides.length;
   $('more').hidden = !more;
   $('more-marks').hidden = !moreMarks;
@@ -83,12 +84,23 @@ perch.onPick(({ id, right }) => {
   if (kind === 'mark') perch.send(right ? 'mark-menu' : 'visit', Number(rest));
   else if (right) return;
   else if (kind === 'ext') buttonOf(rest)?.click();
+  else if (kind === 'side') perch.send('side', rest);
   else $(id).click();
 });
 let address = '';
 let was = innerWidth;
 addEventListener('resize', () => { if (drawn && innerWidth !== was) { was = innerWidth; draw(drawn); } });
 perch.onDraw(draw);
+let sitesDrawn = '';
+function siteButton({ id, name, icon: glyph }) {
+  const b = document.createElement('button'), svg = $('home').querySelector('svg').cloneNode(true);
+  b.id = id;
+  b.append(svg);
+  icon(b, glyph);
+  label(b, name);
+  b.onclick = () => perch.send('side', id);
+  return b;
+}
 function draw(d) {
   drawn = d;
   document.body.classList.toggle('dark', d.dark);
@@ -110,7 +122,12 @@ function draw(d) {
   icon($('chat'), d.chatOff ? 'chat-circle-slash-fill' : 'chat-circle');
   label($('chat'), d.chatOff ? 'Chat is hidden on this site' : 'Hide chat on this site');
   $('chat').setAttribute('aria-pressed', d.chatOff);
-  for (const id of ['browser', 'messenger', 'youtube']) $(id).setAttribute('aria-pressed', d.side === id);
+  const sites = JSON.stringify(d.sites);
+  if (sites !== sitesDrawn) {
+    sitesDrawn = sites;
+    $('sides').replaceChildren(...d.sites.map(siteButton));
+  }
+  for (const { id } of d.sites) $(id).setAttribute('aria-pressed', d.side === id);
   $('messenger').classList.toggle('new', d.unread);
   label($('messenger'), d.unread ? 'Messenger: new message' : 'Messenger');
   $('extensions').setAttribute('tab', d.tab);
@@ -125,6 +142,8 @@ function draw(d) {
   icon($('sidebar'), d.sidebarOn ? 'sidebar-simple-fill' : 'sidebar-simple');
   label($('sidebar'), d.sidebarOn ? 'Hide sidebar' : 'Show sidebar');
   $('sidebar').setAttribute('aria-pressed', d.sidebarOn);
+  document.body.classList.toggle('left', d.sidebarSide === 'left');
+  document.body.classList.toggle('bottom', d.sidebarSide === 'bottom');
   drawSidebar(d);
   icon($('pin'), d.onTop ? 'push-pin-fill' : 'push-pin-slash');
   label($('pin'), d.onTop ? 'Floats above everything' : 'Acts like a normal window');
@@ -160,7 +179,6 @@ function drawUpdate({ version, state, done }) {
 $('fold').onclick = () => perch.send('fold');
 for (const id of ['close', 'minimize', 'fill']) $(id).onclick = () => perch.send(id);
 $('ads').onclick = () => perch.send('ads');
-for (const id of ['browser', 'messenger', 'youtube']) $(id).onclick = () => perch.send('side', id);
 $('sidebar').onclick = () => perch.send('sidebar');
 $('pin').onclick = () => perch.send('pin');
 $('mute').onclick = () => perch.send('mute');

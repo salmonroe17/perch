@@ -45,4 +45,4 @@ function isHijack(wc, d) {
   if (Date.now() - (dropped.get(wc) || 0) < 2000) return true;
   return (!!d.initiator && d.initiator !== wc.mainFrame) || adblock.isAd(d.url, from);
 }
-module.exports = { follow, isHijack, isSignIn };
+module.exports = { follow, isHijack, isSignIn, sameSite };

@@ -17,21 +17,42 @@ function gameRow(g, dark) {
   li.append(teams, Object.assign(document.createElement('div'), { className: 'when', textContent: when }));
   return li;
 }
-let gamesDrawn = '';
-function drawSidebar(d) {
-  $('sidebar-panel').hidden = !d.sidebar;
-  $('sidebar-panel').style.top = `${d.strip + (d.open ? d.bar : 0)}px`;
-  if (!d.sidebar) return;
-  const { games, failed, busy } = d.scores;
-  $('scores-toggle').setAttribute('aria-expanded', d.scoresOpen);
-  $('scores-body').hidden = $('scores-refresh').hidden = !d.scoresOpen;
-  $('scores-refresh').classList.toggle('busy', busy);
-  $('scores-note').textContent = failed ? 'The scores didn\u2019t load.' : !games ? 'Loading\u2026' : games.length ? '' : 'No games today.';
-  $('scores-note').hidden = !$('scores-note').textContent;
-  const now = JSON.stringify([games, d.dark]);
-  if (now === gamesDrawn) return;
-  gamesDrawn = now;
-  $('games').replaceChildren(...(games || []).map((g) => gameRow(g, d.dark)));
+const sections = new Map(); // league -> its part of the sidebar, kept so that nothing flickers
+function sectionFor({ id, name }) {
+  const el = $('scores').content.cloneNode(true).firstElementChild;
+  const [toggle, refresh] = el.querySelectorAll('button');
+  toggle.append(name + (name === 'NBA' ? ' scores' : ''));
+  toggle.setAttribute('aria-controls', (el.querySelector('.scores-body').id = 'scores-' + id));
+  label(refresh, 'Refresh');
+  refresh.setAttribute('aria-label', `Refresh ${name} scores`);
+  toggle.onclick = () => perch.send('scores-open', id);
+  refresh.onclick = () => perch.send('scores-refresh', id);
+  el.dataset.league = id;
+  return el;
 }
-$('scores-toggle').onclick = () => perch.send('scores-open');
-$('scores-refresh').onclick = () => perch.send('scores-refresh');
+function drawSidebar(d) {
+  const panel = $('sidebar-panel');
+  panel.hidden = !d.sidebar;
+  panel.className = d.sidebarSide;
+  panel.style.top = d.sidebarSide === 'bottom' ? '' : `${d.strip + (d.open ? d.bar : 0)}px`;
+  if (!d.sidebar) return;
+  $('no-sports').hidden = d.scores.length > 0;
+  for (const s of d.scores) if (!sections.has(s.id)) sections.set(s.id, sectionFor(s));
+  const wanted = d.scores.map((s) => sections.get(s.id));
+  if ([...panel.querySelectorAll('section')].some((el, i) => el !== wanted[i]) || panel.querySelectorAll('section').length !== wanted.length) {
+    for (const el of panel.querySelectorAll('section')) el.remove();
+    panel.append(...wanted);
+  }
+  for (const s of d.scores) {
+    const el = sections.get(s.id), shut = d.scoresShut.includes(s.id), note = el.querySelector('.scores-note'), [toggle, refresh] = el.querySelectorAll('button');
+    toggle.setAttribute('aria-expanded', !shut);
+    el.querySelector('.scores-body').hidden = refresh.hidden = shut;
+    refresh.classList.toggle('busy', s.busy);
+    note.textContent = s.failed ? 'The scores didn\u2019t load.' : !s.games ? 'Loading\u2026' : s.games.length ? '' : 'No games today.';
+    note.hidden = !note.textContent;
+    const now = JSON.stringify([s.games, d.dark]);
+    if (now === el.drawn) continue;
+    el.drawn = now;
+    el.querySelector('.games').replaceChildren(...(s.games || []).map((g) => gameRow(g, d.dark)));
+  }
+}

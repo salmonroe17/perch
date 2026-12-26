@@ -1,7 +1,7 @@
 const $ = (id) => document.getElementById(id);
 const HINT = `New windows open here. ${navigator.platform.startsWith('Win') ? 'Ctrl+Shift' : 'Shift+Cmd'}+H goes home.`;
 // What the toolbar can hold, in its order. The ones marked true can also go in its dropdown.
-const ITEMS = [['messenger', 'Messenger', 'messenger-logo'], ['youtube', 'YouTube', 'youtube-logo'], ['back', 'Back', 'arrow-left'], ['forward', 'Forward', 'arrow-right'], ['reload', 'Refresh', 'arrow-clockwise', true],
+const ITEMS = [['back', 'Back', 'arrow-left'], ['forward', 'Forward', 'arrow-right'], ['reload', 'Refresh', 'arrow-clockwise', true],
   ['home', 'Home', 'house', true], ['url', 'Address', 'globe'], ['pin', 'Float on top', 'push-pin-fill', true], ['sidebar', 'Sidebar', 'sidebar-simple', true], ['mute', 'Mute other apps', 'headphones', true],
   ['ads', 'Ad blocker', 'shield-check', true], ['popups', 'Pop-up blocker', 'prohibit', true], ['chat', 'Hide chat', 'chat-circle', true],
   ['history', 'History', 'clock-counter-clockwise', true], ['incognito', 'Incognito', 'detective', true],
@@ -64,13 +64,13 @@ perch.onDraw((d) => {
   maxPinned = d.maxPinned;
   known = d;
   wide = d.width;
-  saved = { home: d.home, start: d.start, theme: d.theme, icon: d.icon, unpinned: d.unpinned, hidden: d.hidden, groupActions: d.groupActions, groupMarks: d.groupMarks, windowButtons: d.windowButtons, twoRows: d.twoRows,
+  saved = { home: d.home, start: d.start, theme: d.theme, icon: d.icon, unpinned: d.unpinned, hidden: d.hidden, groupActions: d.groupActions, groupMarks: d.groupMarks, windowButtons: d.windowButtons, twoRows: d.twoRows, sites: d.sites, leagues: d.leagues, sidebarSide: d.sidebarSide,
     pinnedMarks: d.marks.filter((m) => m.pinned).map((m) => m.url) };
   drawItems(d.extensions);
-  saved.hidden = items.map(([id]) => id).filter((id) => d.hidden.includes(id));
+  saved.hidden = [...items.map(([id]) => id), ...d.sites.map((s) => s.id)].filter((id) => d.hidden.includes(id));
   saved.unpinned = items.map(([id]) => id).filter((id) => d.unpinned.includes(id) && !d.hidden.includes(id));
   drawMarks(d.marks, wanted || saved.pinnedMarks);
-  if (!drawn) { drawThemes(d.themes); drawIcons(d.icons); }
+  if (!drawn) { drawThemes(d.themes); drawIcons(d.icons); drawSports(d.allLeagues); }
   drawn = true;
   if (untouched) fill(); // keep edits that haven't been applied yet
   update();
@@ -107,6 +107,76 @@ function drawMarks(marks, pinned) {
   $('marks-hint').textContent = `Check up to ${maxPinned} to keep on the toolbar. The rest go in its dropdown.`;
   $('group-marks').parentElement.hidden = !marks.length;
 }
+// What the switch holds: `picks` is the list being edited, and `off` what is unchecked.
+const SITE_ICONS = ['globe', 'messenger-logo', 'youtube-logo', 'twitch-logo', 'discord-logo', 'whatsapp-logo', 'instagram-logo', 'x-logo', 'reddit-logo', 'tiktok-logo', 'spotify-logo', 'telegram-logo', 'facebook-logo', 'google-logo', 'github-logo',
+  'basketball', 'football', 'baseball', 'hockey', 'soccer-ball', 'trophy', 'television', 'play-circle', 'film-slate', 'music-notes', 'radio', 'chat-circle', 'envelope-simple', 'calendar-blank', 'newspaper', 'shopping-cart', 'chart-line-up', 'game-controller', 'star', 'heart', 'fire', 'lightning', 'house'];
+let picks = [], off = new Set(), choosing = null; // the site whose icon is being chosen
+const edited = () => { $('done').textContent = ''; update(); };
+function drawSites() {
+  $('sites').replaceChildren(...picks.flatMap((s, i) => {
+    const row = $('site').content.cloneNode(true).firstElementChild;
+    const [show] = row.querySelectorAll('input'), [change, up, remove] = row.querySelectorAll('button');
+    show.checked = !off.has(s.id);
+    show.disabled = s.id === 'browser';
+    show.setAttribute('aria-label', `Show ${s.name}`);
+    show.oninput = () => { if (show.checked) off.delete(s.id); else off.add(s.id); };
+    change.querySelector('use').setAttribute('href', '#' + s.icon);
+    change.title = 'Change icon';
+    change.setAttribute('aria-label', `Change the icon of ${s.name}`);
+    change.setAttribute('aria-expanded', choosing === s.id);
+    change.onclick = () => { choosing = choosing === s.id ? null : s.id; drawSites(); $('sites').children[i].querySelector('.change').focus(); };
+    if (s.url) {
+      const name = Object.assign(document.createElement('input'), { type: 'text', value: s.name, maxLength: 40, title: s.url });
+      name.setAttribute('aria-label', `Name of ${s.url}`);
+      name.oninput = () => { s.name = name.value; };
+      change.after(name);
+    } else change.after(Object.assign(document.createElement('span'), { textContent: s.name }));
+    up.disabled = i < 2; // the browser stays first
+    up.style.visibility = i ? '' : 'hidden';
+    up.onclick = () => { picks.splice(i - 1, 0, ...picks.splice(i, 1)); drawSites(); edited(); $('sites').querySelectorAll('.up')[i - 1].focus(); };
+    remove.style.visibility = s.url ? '' : 'hidden';
+    remove.setAttribute('aria-label', `Remove ${s.name}`);
+    remove.onclick = () => { picks.splice(i, 1); off.delete(s.id); drawSites(); edited(); };
+    return choosing === s.id ? [row, picker(s)] : [row];
+  }));
+}
+function picker(s) {
+  const li = Object.assign(document.createElement('li'), { id: 'picker' });
+  li.append(...SITE_ICONS.map((name) => {
+    const b = document.createElement('button'), svg = $('action').content.querySelector('svg').cloneNode(true);
+    svg.querySelector('use').setAttribute('href', '#' + name);
+    b.append(svg);
+    b.title = name.replace(/-(logo|simple|blank)$/, '').replaceAll('-', ' ');
+    b.setAttribute('aria-label', b.title);
+    b.setAttribute('aria-pressed', s.icon === name);
+    b.onclick = () => { s.icon = name; choosing = null; drawSites(); edited(); };
+    return b;
+  }));
+  return li;
+}
+$('add-site').onsubmit = async (e) => {
+  e.preventDefault();
+  const say = (text) => { $('site-note').textContent = text; };
+  if (!$('site-url').value.trim()) return;
+  if (picks.length >= known.maxSites) return say(`The switch holds up to ${known.maxSites}. Remove one first.`);
+  const url = await perch.readSite($('site-url').value);
+  if (!url) return say('That isn\u2019t a web address. Try something like twitch.tv');
+  const word = new URL(url).hostname.replace(/^www\./, '').split('.').slice(0, -1).at(-1) || new URL(url).hostname;
+  const id = 'site-' + Math.random().toString(36).slice(2, 10);
+  picks.push({ id, name: word[0].toUpperCase() + word.slice(1), icon: SITE_ICONS.includes(word + '-logo') ? word + '-logo' : 'globe', url });
+  $('site-url').value = '';
+  say('');
+  choosing = id; // its icon is the next thing to pick
+  drawSites();
+  edited();
+};
+function drawSports(leagues) {
+  $('sports').replaceChildren(...leagues.map((l) => {
+    const label = document.createElement('label');
+    label.append(Object.assign(document.createElement('input'), { type: 'checkbox', value: l.id }), l.name);
+    return label;
+  }));
+}
 function drawThemes(list) {
   themes = [{ id: 'site', name: 'Match the site', css: 'linear-gradient(135deg, #f1f1ee 50%, #26272b 50%)' }, ...list];
   $('themes').replaceChildren(...themes.map((t) => {
@@ -132,9 +202,10 @@ function drawIcons(list) {
 }
 const picked = (name) => document.querySelector(`[name="${name}"]:checked`)?.value;
 const boxes = (list, on) => [...document.querySelectorAll(`#${list} input`)].filter((b) => b.checked === on).map((b) => b.value);
-const current = () => ({ home: $('home').value, start: picked('start'), theme: picked('theme'), icon: picked('icon'), unpinned: placed('menu'), hidden: placed('off'),
-  groupActions: $('group-actions').checked, groupMarks: $('group-marks').checked, windowButtons: $('window-buttons').checked, twoRows: $('two-rows').checked, pinnedMarks: boxes('marks', true) });
-const changed = () => Object.entries(current()).some(([k, v]) => String(v) !== String(saved[k]));
+const current = () => ({ home: $('home').value, start: picked('start'), theme: picked('theme'), icon: picked('icon'), unpinned: placed('menu'), hidden: [...placed('off'), ...picks.filter((s) => off.has(s.id)).map((s) => s.id)],
+  groupActions: $('group-actions').checked, groupMarks: $('group-marks').checked, windowButtons: $('window-buttons').checked, twoRows: $('two-rows').checked, pinnedMarks: boxes('marks', true),
+  sites: picks, leagues: boxes('sports', true), sidebarSide: picked('sidebar-side') });
+const changed = () => Object.entries(current()).some(([k, v]) => JSON.stringify(v) !== JSON.stringify(saved[k]));
 function fill() {
   $('home').value = saved.home;
   document.querySelector(`[name=start][value=${saved.start}]`).checked = true;
@@ -146,6 +217,11 @@ function fill() {
   $('group-marks').checked = saved.groupMarks;
   $('window-buttons').checked = saved.windowButtons;
   $('two-rows').checked = saved.twoRows;
+  document.querySelector(`[name=sidebar-side][value=${saved.sidebarSide}]`).checked = true;
+  for (const b of document.querySelectorAll('#sports input')) b.checked = saved.leagues.includes(b.value);
+  picks = saved.sites.map((s) => ({ ...s }));
+  off = new Set(picks.map((s) => s.id).filter((id) => saved.hidden.includes(id)));
+  drawSites();
 }
 function update() {
   const grouped = $('group-marks').checked, full = boxes('marks', true).length >= maxPinned;
@@ -173,9 +249,9 @@ function drawPreview() {
   // In a wide window the spare room is left out, or the icons would be too small to read.
   let width = wide;
   while (width > 420 && JSON.stringify(fit(d, width - 20)) === JSON.stringify(f)) width -= 20;
-  const button = (id) => glyph(ITEMS.find((i) => i[0] === id)[2]);
+  const button = (id) => glyph(ITEMS.find((i) => i[0] === id)?.[2] || now.sites.find((s) => s.id === id).icon);
   const acts = (first) => f.acts.filter((id) => id !== 'sidebar' && FIRST_ROW.includes(id) === first).map(button);
-  const start = [...on(f.sides.length, has('div', 'sides', glyph('globe'), ...f.sides.map(button))), ...['back', 'forward'].filter((id) => f.places[id]).map(button),
+  const start = [...on(f.sides.length, has('div', 'sides', button('browser'), ...f.sides.map(button))), ...['back', 'forward'].filter((id) => f.places[id]).map(button),
     ...acts(true), has('div', f.places.url ? 'url' : 'gap')];
   const rest = [...acts(false), ...['sidebar'].filter((id) => f.acts.includes(id)).map(button), /* last of them, as in strip.html */ ...extensionsAt(d, 'bar').map((id) => glyph('puzzle-piece', known.extensions.find((x) => x.id === id).icon)), ...on(f.more, glyph('dots-three')),
     ...on(f.line, has('div', 'line')), ...f.marks.map((i) => glyph('globe', d.marks[i].icon)), ...on(f.moreMarks, glyph('bookmarks-simple')), ...on(f.add, glyph('plus')),

@@ -1,5 +1,6 @@
 // The sites the switch can show beside the web page. Each says which addresses
 // are its own; everything else opens on the browser side.
+const popups = require('./popups');
 const parse = (url) => { try { return new URL(url); } catch { return null; } };
 // A site's links to elsewhere go through a page that notes the click; skip it.
 const past = (u, param) => { const to = u.searchParams.get(param); return /^https?:/.test(to || '') ? to : u.href; };
@@ -33,4 +34,25 @@ const youtube = {
   real: (u) => (isYouTube(u) && u.pathname === '/redirect' ? past(u, 'q') : u.href),
 };
 
-module.exports = { messenger, youtube, parse };
+// Any other site a person adds keeps to its own domain, and to signing in.
+function custom(url) {
+  const signIn = (u) => popups.isSignIn(u.href);
+  return { home: url, belongs: (u) => (/^https?:$/.test(u.protocol) && popups.sameSite(u.href, url)) || signIn(u), pops: signIn, real: (u) => u.href };
+}
+
+const BUILT_IN = [{ id: 'browser', name: 'Browser', icon: 'globe' }, { id: 'messenger', name: 'Messenger', icon: 'messenger-logo' }, { id: 'youtube', name: 'YouTube', icon: 'youtube-logo' }];
+const MOST = 10;
+// What the switch holds, in order: the browser first, then Perch's own two and any added.
+function list(saved) {
+  const found = new Map();
+  for (const s of Array.isArray(saved) ? saved : []) {
+    const own = BUILT_IN.find((b) => b.id === s?.id), icon = /^[a-z-]{1,40}$/.test(s?.icon || '') ? s.icon : own?.icon || 'globe';
+    if (own) found.set(own.id, { ...own, icon });
+    else if (/^site-[a-z0-9]{1,16}$/.test(s?.id) && /^https?:$/.test(parse(s.url)?.protocol)) found.set(s.id, { id: s.id, name: String(s.name || '').trim().slice(0, 40) || new URL(s.url).hostname, icon, url: s.url });
+  }
+  for (const b of BUILT_IN) if (!found.has(b.id)) found.set(b.id, b);
+  return [found.get('browser'), ...[...found.values()].filter((s) => s.id !== 'browser')].slice(0, MOST);
+}
+const open = (entry) => ({ messenger, youtube })[entry.id] || custom(entry.url);
+
+module.exports = { messenger, parse, list, open, MOST };

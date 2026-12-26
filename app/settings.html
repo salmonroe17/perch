@@ -24,8 +24,9 @@
   li button:hover { background: var(--fill); }
   svg { width: 16px; height: 16px; fill: currentColor; }
   :focus-visible { outline: 2px solid #8a5cf0; outline-offset: 1px; }
-  #store { height: 32px; padding: 0 12px; margin-top: 6px; font: inherit; color: inherit; background: var(--fill); border: 1px solid var(--line); border-radius: 8px; }
-  #store:hover { background: var(--line); }
+  #store { margin-top: 6px; }
+  #store, .plain { height: 34px; padding: 0 12px; font: inherit; color: inherit; background: var(--fill); border: 1px solid var(--line); border-radius: 8px; }
+  #store:hover, .plain:hover { background: var(--line); }
   #themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); gap: 8px; }
   #themes label { height: 34px; border-radius: 8px; position: relative; box-shadow: inset 0 0 0 1px var(--line); }
   #icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px; }
@@ -51,7 +52,7 @@
   #sample .url { flex: 1; height: 28px; border-radius: 8px; background: color-mix(in srgb, currentColor 10%, transparent); }
   #sample .gap { flex: 1; }
   #sample .line { width: 1px; height: 18px; margin: 0 4px; background: currentColor; opacity: .3; }
-  nav { display: flex; gap: 2px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  nav { display: flex; flex-wrap: wrap; gap: 2px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
   nav button { flex: 1 1 auto; height: 30px; padding: 0 8px; font: inherit; color: var(--soft); background: none; border: 0; border-radius: 7px; }
   nav button:hover { background: var(--fill); }
   nav [aria-selected=true] { color: var(--ink); font-weight: 600; background: var(--fill); }
@@ -72,6 +73,16 @@
   .hint { margin: 0 0 6px; color: var(--soft); }
   li + li { border-top: 1px solid var(--line); }
   ul.off { opacity: .5; }
+  #sports { columns: 2; }
+  #sports label { break-inside: avoid; }
+  #add-site { display: flex; gap: 8px; margin: 12px 0 6px; }
+  #add-site input { flex: 1; }
+  #sites input[type=text] { flex: 1; min-width: 0; height: 28px; padding: 0 8px; }
+  #sites .change { border: 1px solid var(--line); }
+  #sites [disabled] { opacity: .35; }
+  #picker { height: auto; padding: 8px 0; display: grid; grid-template-columns: repeat(auto-fill, 34px); gap: 4px; justify-content: start; }
+  #picker button { width: 34px; height: 34px; }
+  #picker [aria-pressed=true] { background: #6a2be0; color: #fff; }
   #none { margin: 0; color: var(--soft); }
 </style>
 <script src="icons.js"></script>
@@ -80,6 +91,8 @@
   <button role="tab" id="tab-general" aria-controls="general">General</button>
   <button role="tab" id="tab-theme" aria-controls="theme">Theme</button>
   <button role="tab" id="tab-toolbar" aria-controls="toolbar">Toolbar</button>
+  <button role="tab" id="tab-sites" aria-controls="sites-panel">Sites</button>
+  <button role="tab" id="tab-sidebar" aria-controls="sidebar-panel">Sidebar</button>
   <button role="tab" id="tab-bookmarks" aria-controls="bookmarks">Bookmarks</button>
   <button role="tab" id="tab-extensions" aria-controls="extension-list">Extensions</button>
 </nav>
@@ -113,6 +126,27 @@
   <p class="hint">Buttons that don’t fit move into the dropdown.</p>
   <ul id="actions"></ul>
 </div>
+<div role="tabpanel" id="sites-panel" aria-labelledby="tab-sites" hidden>
+  <p class="hint">What the switch at the left of the toolbar holds. Press an icon to change it.</p>
+  <ul id="sites"></ul>
+  <form id="add-site">
+    <input type="text" id="site-url" placeholder="Add a site, like twitch.tv" aria-label="Address of a site to add" spellcheck="false" autocomplete="off">
+    <button class="plain">Add</button>
+  </form>
+  <p id="site-note" class="hint" role="status"></p>
+</div>
+<div role="tabpanel" id="sidebar-panel" aria-labelledby="tab-sidebar" hidden>
+  <section role="radiogroup" aria-labelledby="where-title">
+    <h2 id="where-title">Position</h2>
+    <label><input type="radio" name="sidebar-side" value="left"> Left</label>
+    <label><input type="radio" name="sidebar-side" value="right"> Right</label>
+    <label><input type="radio" name="sidebar-side" value="bottom"> Bottom</label>
+  </section>
+  <section>
+    <h2>Scores to show</h2>
+    <div id="sports"></div>
+  </section>
+</div>
 <div role="tabpanel" id="bookmarks" aria-labelledby="tab-bookmarks" hidden>
   <label><input type="checkbox" id="group-marks"> Put all bookmarks under one icon</label>
   <p class="hint" id="marks-hint"></p>
@@ -128,5 +162,6 @@
 <template id="extension"><li><svg><use href="#puzzle-piece"/></svg><span></span><button class="options" title="Options"><svg><use href="#sliders-horizontal"/></svg></button><button class="remove" title="Remove"><svg><use href="#trash"/></svg></button></li></template>
 <template id="action"><li role="radiogroup"><svg><use/></svg><span></span><div class="places"></div></li></template>
 <template id="row"><li><input type="checkbox"><svg><use href="#globe"/></svg><span></span><button><svg><use href="#trash"/></svg></button></li></template>
+<template id="site"><li><input type="checkbox"><button class="change"><svg><use/></svg></button><button class="up" title="Move up" aria-label="Move up"><svg><use href="#caret-up"/></svg></button><button class="remove" title="Remove"><svg><use href="#trash"/></svg></button></li></template>
 <script src="fit.js"></script>
 <script src="settings.js"></script>
