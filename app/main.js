@@ -15,6 +15,7 @@ const scores = require('./scores');
 const sides = require('./sides');
 const { THEMES, themeOf } = require('./themes');
 const update = require('./update');
+const unread = require('./unread');
 
 const MAC = process.platform === 'darwin';
 // A panel can sit over full-screen apps on a Mac; Windows has no such kind.
@@ -217,23 +218,6 @@ function show(shell, side) {
   shell.draw();
   front(shell).webContents.focus();
 }
-// New messages, shown as a red dot on the switch in every window. The title can
-// flash between two texts, so it has to stay quiet for a moment to clear the dot.
-const unread = new Set(); // pages with something new
-function watchTitle(wc, isNew) {
-  let quiet;
-  const set = (on) => {
-    if (unread.has(wc) === on) return;
-    if (on) unread.add(wc); else unread.delete(wc);
-    redraw();
-  };
-  wc.on('page-title-updated', (_e, title) => {
-    clearTimeout(quiet);
-    if (isNew(title)) set(true);
-    else quiet = setTimeout(() => set(false), 2500);
-  });
-  wc.on('destroyed', () => { clearTimeout(quiet); set(false); });
-}
 // Once signed in, one window keeps Messenger loaded, or no message would be noticed.
 async function listenForMessages() {
   if (isHidden('messenger') || [...shells].some((s) => s.sides.messenger) || !(await sides.messenger.signedIn(session.defaultSession.cookies))) return;
@@ -249,7 +233,7 @@ function newSide(shell, site) {
   if (shell.box) shell.win.contentView.addChildView(shell.box); // back on top
   wirePage(wc, shell.win);
   selectFront(shell, wc);
-  if (site.isNew) watchTitle(wc, site.isNew);
+  if (site.isNew) unread.watch(wc, site.isNew, redraw); // a red dot on the switch, in every window
   const is = (test, url) => { const u = sides.parse(url); return !!u && !!test?.(u); };
   const leave = (url) => {
     const to = /^https?:/.test(url) && site.real(sides.parse(url));
@@ -373,7 +357,7 @@ function openWindow(url, ses = null) {
   shell.draw = () => {
     if (win.isDestroyed()) return;
     win.webContents.send('draw', {
-      open: state.toolbar !== false, strip: stripHeight(), bar: toolbarHeight(), ads: state.blockAds !== false, muted, chatOff: chatOff(shell), onTop: onTop(), filled: isFilled(win), ...toolbarChoices(), theme: themeOf(state.theme)?.css || null, popupsBlocked: popupsBlocked(), tab: front(shell).webContents.id, side: shell.side, sites: sites(), unread: unread.size > 0, sidebarOn: !!state.sidebar, sidebar: !!state.sidebar && !shell.full, sidebarSide: sidebarSide(), scoresShut: scoresShut(), scores: scores.list(leagues()), update: update.now, extensions: seenByExtensions(shell) ? extensions.ids() : [], incognito: !!shell.private, dark: shell.dark,
+      open: state.toolbar !== false, strip: stripHeight(), bar: toolbarHeight(), ads: state.blockAds !== false, muted, chatOff: chatOff(shell), onTop: onTop(), filled: isFilled(win), ...toolbarChoices(), theme: themeOf(state.theme)?.css || null, popupsBlocked: popupsBlocked(), tab: front(shell).webContents.id, side: shell.side, sites: sites(), unread: unread.any(), sidebarOn: !!state.sidebar, sidebar: !!state.sidebar && !shell.full, sidebarSide: sidebarSide(), scoresShut: scoresShut(), scores: scores.list(leagues()), update: { ...update.now, seen: update.now.version === state.updateSeen }, extensions: seenByExtensions(shell) ? extensions.ids() : [], incognito: !!shell.private, dark: shell.dark,
       address: addressOf(shell.page.webContents),
       canBack: front(shell).webContents.navigationHistory.canGoBack(), canForward: front(shell).webContents.navigationHistory.canGoForward(),
       marks: drawnMarks(), canAdd: bookmarks().length < MAX_BOOKMARKS,
@@ -605,6 +589,11 @@ strip('close', (shell) => {
 });
 strip('sidebar', () => setSidebar(!state.sidebar));
 strip('scores-open', (_shell, id) => { change({ scoresShut: scoresShut().includes(id) ? scoresShut().filter((l) => l !== id) : scores.known([...scoresShut(), id]) }); keepScores(); });
+// Right-clicking a red dot takes it away.
+strip('dot-menu', (shell, id) => Menu.buildFromTemplate([{ label: 'Mark as Read', click: () => {
+  if (id === 'messenger') unread.markRead(redraw);
+  else if (id === 'update') change({ updateSeen: update.now.version });
+} }]).popup({ window: shell.win }));
 strip('update', () => update.download(drawAll));
 strip('scores-refresh', (_shell, id) => scores.load(id, drawAll));
 strip('minimize', (shell) => shell.win.minimize());
@@ -914,6 +903,7 @@ app.on('window-all-closed', () => { if (!MAC) app.quit(); }); // a Mac app stays
 app.on('before-quit', () => { if (last) remember(last); writeState(); history.flush(); });
 app.whenReady().then(async () => {
   readState();
+  unread.start(state.messagesRead, (n) => { state.messagesRead = n; writeState(); });
   appicon.use(state.icon, []);
   buildMenu();
   wirePermissions(session.defaultSession);

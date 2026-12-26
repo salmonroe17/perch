@@ -91,6 +91,7 @@ let address = '';
 let was = innerWidth;
 addEventListener('resize', () => { if (drawn && innerWidth !== was) { was = innerWidth; draw(drawn); } });
 perch.onDraw(draw);
+const dotMenu = (e) => { const b = e.currentTarget; if (b.classList.contains('new')) { e.preventDefault(); perch.send('dot-menu', b.id); } };
 let sitesDrawn = '';
 function siteButton({ id, name, icon: glyph }) {
   const b = document.createElement('button'), svg = $('home').querySelector('svg').cloneNode(true);
@@ -99,6 +100,7 @@ function siteButton({ id, name, icon: glyph }) {
   icon(b, glyph);
   label(b, name);
   b.onclick = () => perch.send('side', id);
+  b.oncontextmenu = dotMenu;
   return b;
 }
 function draw(d) {
@@ -169,8 +171,8 @@ function draw(d) {
   if (open) showMenu(open, true);
 }
 // A red dot until it is pressed, then filling from the left while it downloads.
-function drawUpdate({ version, state, done }) {
-  $('update').classList.toggle('new', state === 'new');
+function drawUpdate({ version, state, done, seen }) {
+  $('update').classList.toggle('new', state === 'new' && !seen);
   icon($('update'), state === 'ready' ? 'folder-open' : 'download-simple');
   label($('update'), { new: `Download Perch ${version}`, busy: `Downloading Perch ${version}: ${done}%`,
     ready: `Perch ${version} is in your Downloads`, failed: `Perch ${version} didn\u2019t download. Try again` }[state]);
@@ -188,6 +190,7 @@ $('more').onclick = () => toggleMenu('actions');
 $('history').onclick = () => toggleMenu('history');
 $('incognito').onclick = () => perch.send('incognito');
 $('more-marks').onclick = () => toggleMenu('marks');
+$('update').oncontextmenu = dotMenu;
 $('update').onclick = () => perch.send('update');
 $('settings').onclick = () => perch.send('settings');
 $('add').onclick = () => perch.send('add');

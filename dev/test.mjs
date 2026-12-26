@@ -448,6 +448,31 @@ try {
   await until(async () => !(await dot()), 'dot gone once read');
   await inMessenger("document.cookie = 'c_user=1; max-age=9999'");
   ok('a new message puts a red dot on the Messenger icon');
+  // Right-clicking the dot takes it away until there is more than there was.
+  const markRead = async (id) => {
+    await app.evaluate(({ Menu }) => {
+      const build = Menu.buildFromTemplate;
+      Menu.buildFromTemplate = (t) => { Menu.buildFromTemplate = build; t.find((i) => i.label === 'Mark as Read').click(); return { popup() {} }; };
+    });
+    await bar(`document.getElementById('${id}').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); 0`);
+  };
+  await inMessenger("document.title = '(2) Messenger'");
+  await until(dot, 'a dot again');
+  await inMessenger("document.title = 'Ann messaged you'");
+  await wait(200);
+  await markRead('messenger');
+  await until(async () => !(await dot()), 'marked as read');
+  await inMessenger("document.title = '(2) Chats'");
+  await wait(200);
+  await inMessenger("document.title = 'Ann messaged you'");
+  await wait(300);
+  assert.equal(await dot(), false, 'the same messages stay read');
+  await until(async () => JSON.parse(fs.readFileSync(path.join(data, 'window.json'), 'utf8')).messagesRead === 2, 'remembered');
+  await inMessenger("document.title = '(3) Messenger'");
+  await until(dot, 'one more brings it back');
+  await inMessenger("document.title = 'Messenger'");
+  await until(async () => !(await dot()), 'read on the page');
+  ok('a red dot can be marked as read');
   await inMessenger("document.getElementById('out').click()");
   await until(async () => (await url()).endsWith('/from-messenger'), 'a link in a message opens on the browser side');
   assert.equal(await bar("document.getElementById('browser').getAttribute('aria-pressed')"), 'true');
@@ -929,6 +954,9 @@ try {
   assert.equal(await redDot(), 'rgb(255, 59, 48)');
   await shot('update.png');
   failing = true;
+  await markRead('update');
+  await until(async () => (await redDot()) !== 'rgb(255, 59, 48)', 'the update dot is marked as read');
+  assert.ok(await bar("document.getElementById('update').offsetWidth > 0")); // the button stays
   await bar("document.getElementById('update').click()");
   await until(async () => (await button()).endsWith('Try again'), 'a failed download says so');
   failing = false;

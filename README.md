@@ -76,6 +76,8 @@ Perch needs that to silence them, and never records anything.
   anywhere.
 - If a link or login stops working, turn off the pop-up blocker in the toolbar
   for a moment.
+- Right-click a red dot and choose **Mark as Read** to take it away until something
+  newer arrives.
 - The pin button turns floating off, so Perch acts like a normal window.
 - In Settings, anything on the toolbar can be moved to its dropdown or hidden, and
   the toolbar can have two rows.
