@@ -1,20 +1,41 @@
 # Perch
 
-A small browser window for Mac and Windows that stays on top of everything,
-including full-screen apps. Made for watching basketball while you do something else.
+**Waiting on your AI to finish building? Tired of flipping between windows just to
+keep an eye on the game?**
+
+Perch is a small browser window for Mac and Windows that stays on top of everything,
+even full-screen apps. Put on a game, a stream or a video, up to four at once, and
+keep working underneath.
 
 [![Download for Mac](https://img.shields.io/github/v/release/salmonroe17/perch?style=for-the-badge&label=Download%20for%20Mac&color=6a2be0&cacheSeconds=300)](https://github.com/salmonroe17/perch/releases/latest/download/Perch-Mac.zip)
 [![Download for Windows](https://img.shields.io/github/v/release/salmonroe17/perch?style=for-the-badge&label=Download%20for%20Windows&color=6a2be0&cacheSeconds=300)](https://github.com/salmonroe17/perch/releases/latest/download/Perch-Windows.zip)
 
-![Perch showing a web page, with live scores in the sidebar](docs/images/window.png)
+![A six-panel comic. Someone asks their AI to build something and waits. They put a game on, but it vanishes behind other windows with every click, and they miss the big shot. Then they get Perch: the game stays on top, and four games fit at once. When the AI says it's done, they answer: after overtime.](docs/images/comic.png)
+
+## Watch up to four things at once
+
+Press the screens button and pick one screen, two side by side, two above one, or four.
+Each has its own page, and the toolbar works on the one you pick with **Q1** to **Q4**,
+or by clicking inside it.
+
+![Four videos playing at once in Perch](docs/images/screens.png)
+
+- You hear one screen at a time: the one you picked, or one you choose to keep the sound on.
+- Press the picked screen's button again for its address and everything else about it.
+- Double-click a screen's button to fill the window with it, and again to go back.
+- Drag one onto another to swap them.
+- Four videos use more power and internet than one.
 
 ## One click away
+
+![Perch showing a web page, with live scores in the sidebar](docs/images/window.png)
 
 The buttons that matter most sit right on the toolbar:
 
 | Button | What it's for | How it helps |
 | :-: | --- | --- |
 | <img src="docs/images/icons/pin.svg" width="40" alt=""> | **Stay on top** | Keeps Perch above everything, even full-screen apps. Turn it off and it acts like a normal window. |
+| <img src="docs/images/icons/screens.svg" width="40" alt=""> | **Split into screens** | Shows one, two, three or four pages at once, each with its own site. |
 | <img src="docs/images/icons/popups.svg" width="40" alt=""> | **Block new tabs and windows** | Stops links and ads from opening anything new. On streaming sites this helps the most. |
 | <img src="docs/images/icons/ads.svg" width="40" alt=""> | **Block ads** | An ad blocker is built in, with nothing to install. |
 | <img src="docs/images/icons/mute.svg" width="40" alt=""> | **Mute other apps** | Silences every other app on your computer, so you only hear the game. |
@@ -96,6 +117,9 @@ Perch needs that to silence them, and never records anything.
   for a moment.
 - Right-click a red dot and choose **Mark as Read** to take it away until something
   newer arrives.
+- Cmd+1 to Cmd+4 pick a screen. Option+Cmd+1 to 9 pick from the switch: the browser,
+  Messenger, YouTube and so on, in its order. On Windows these are Ctrl+1 to 4 and
+  Alt+1 to 9.
 - The pin button turns floating off, so Perch acts like a normal window.
 - In Settings, anything on the toolbar can be moved to its dropdown or hidden, and
   the toolbar can have two rows.

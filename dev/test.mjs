@@ -463,7 +463,7 @@ try {
   await until(() => inMessenger("document.getElementById('talk')?.offsetWidth > 0 && !document.querySelector('[role=banner]').offsetWidth"), 'Messenger without the Facebook bar');
   await until(() => inMessenger("document.getElementById('themed').offsetHeight === innerHeight"), 'a themed chat filling the page');
   await wait(300);
-  assert.equal((await shown()).replace('more-marks,', ''), 'reload,pin,mute,sidebar,settings');
+  assert.equal((await shown()).replace('more-marks,', ''), 'screens,reload,pin,mute,sidebar,settings');
   assert.equal(await marksShown(), marksThere); // the same bookmarks on every side
   assert.ok(await bar("document.getElementById('settings').getBoundingClientRect().right <= innerWidth - 4"));
   await shot('messenger.png');
@@ -516,7 +516,7 @@ try {
   await bar("document.getElementById('youtube').click()");
   await until(() => inTube("document.getElementById('live-chat')?.offsetWidth > 0"), 'YouTube');
   await wait(300);
-  assert.equal((await shown()).replace('more-marks,', ''), 'back,forward,reload,pin,mute,ads,chat,sidebar,settings');
+  assert.equal((await shown()).replace('more-marks,', ''), 'screens,back,forward,reload,pin,mute,ads,chat,sidebar,settings');
   await js('window.stale = true');
   await inTube('window.stale = true');
   await bar("document.getElementById('reload').click()");
@@ -680,7 +680,7 @@ try {
   await wait(300);
   await shot('grouped.png');
   await drop('more', 'all buttons');
-  assert.equal((await rows()).length, 10);
+  assert.equal((await rows()).length, 11);
   await shot('grouped-menu.png');
   await choose((await rows()).indexOf('History'));
   await until(async () => (await rows())?.at(-1) === 'Clear history', 'history opens from the dropdown');

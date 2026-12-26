@@ -20,6 +20,8 @@ function fold(open) {
   bar.classList.toggle('shut', !open);
 }
 const NAMES = { home: 'Home', history: 'History' };
+const SCREENS = [['One screen', 'square'], ['Two side by side', 'square-split-horizontal'], ['Two above, one below', 'grid-three'], ['Four screens', 'grid-four']];
+const quads = [...$('quads').children];
 const buttonOf = (id) => [...$('extensions').shadowRoot.querySelectorAll('.action')].find((b) => b.id === id);
 let drawn = null, open = null, shut = { kind: null, at: 0 };
 const extensionsIn = (place) => extensionsAt(drawn, place);
@@ -35,11 +37,23 @@ function placeExtensions() {
   $('extensions').classList.toggle('none', !bar && !menu);
   $('extensions').classList.toggle('tucked', !bar && !!menu);
 }
+// Everything about the selected screen, under its address.
+function screenItems() {
+  const button = (id, more) => ({ id, label: NAMES[id] || $(id).dataset.tip, icon: $(id).querySelector('use').getAttribute('href').slice(1), disabled: $(id).disabled, ...more });
+  const beside = drawn.side === 'messenger';
+  return [...drawn.sites.filter((s) => !drawn.hidden.includes(s.id)).map(({ id, name, icon }, i) => ({ id: 'side:' + id, label: name, sub: i < 9 ? drawn.siteKeys + (i + 1) : '', icon, pressed: drawn.side === id })),
+    ...(beside ? [] : [button('back'), button('forward')]), button('reload'), ...(drawn.side === 'browser' ? [button('home')] : []), ...(beside ? [] : [button('chat', { pressed: drawn.chatOff })]),
+    { id: 'sound', label: 'Keep the sound on this screen', icon: 'speaker-high', pressed: drawn.held && drawn.heard === drawn.at },
+    { id: 'enlarge', label: drawn.big ? 'Show all screens' : 'Fill the window', icon: drawn.big ? 'grid-four' : 'corners-out' },
+    { id: 'close-screen', label: 'Close this screen', icon: 'x' }];
+}
 function menuItems(kind) {
   if (kind === 'marks') {
     return [...drawn.marks.map((m, i) => ({ id: 'mark:' + i, label: m.title, image: m.icon, icon: 'globe', shown: shownMarks.has(i) })).filter((m) => !m.shown),
       ...(canAdd(drawn) ? [{ id: 'add', label: 'Bookmark this page', icon: 'plus' }] : [])];
   }
+  if (kind === 'screens') return SCREENS.map(([label, icon], i) => ({ id: 'screens:' + (i + 1), label, icon, pressed: drawn.screens === i + 1 }));
+  if (kind === 'screen') return screenItems();
   const items = drawn.sites.filter(({ id }) => $(id).hidden && !drawn.hidden.includes(id)).map(({ id, name, icon }) => ({ id: 'side:' + id, label: name, icon }));
   items.push(...actionsHere(drawn).filter((id) => $(id).hidden).map((id) => ({
     id, label: NAMES[id] || $(id).dataset.tip, icon: $(id).querySelector('use').getAttribute('href').slice(1),
@@ -68,7 +82,7 @@ function arrange() {
   shownMarks = new Set(marks);
 }
 function showMenu(kind, refresh) {
-  const own = $({ marks: 'more-marks', history: 'history', actions: 'more' }[kind]);
+  const own = kind === 'screen' ? quads[drawn.at] : $({ marks: 'more-marks', history: 'history', actions: 'more', screens: 'screens' }[kind]);
   const r = (own.hidden ? $('more') : own).getBoundingClientRect();
   perch.send('menu', { kind, refresh, center: r.left + r.width / 2, items: kind === 'history' ? [] : menuItems(kind) }); // the app keeps the history
 }
@@ -85,6 +99,8 @@ perch.onPick(({ id, right }) => {
   else if (right) return;
   else if (kind === 'ext') buttonOf(rest)?.click();
   else if (kind === 'side') perch.send('side', rest);
+  else if (kind === 'screens' && rest) perch.send('screens', Number(rest));
+  else if (['sound', 'enlarge', 'close-screen'].includes(kind)) perch.send(kind);
   else $(id).click();
 });
 let address = '';
@@ -134,6 +150,14 @@ function draw(d) {
   for (const { id } of d.sites) $(id).setAttribute('aria-pressed', d.side === id);
   $('messenger').classList.toggle('new', d.unread);
   label($('messenger'), d.unread ? 'Messenger: new message' : 'Messenger');
+  $('quads').hidden = d.screens < 2;
+  quads.forEach((b, i) => {
+    b.hidden = i >= d.screens;
+    b.setAttribute('aria-pressed', i === d.at);
+    label(b, `Screen ${i + 1}${d.names[i] ? ': ' + d.names[i] : ''}`);
+  });
+  icon($('screens'), SCREENS[d.screens - 1][1]);
+  label($('screens'), 'Screens');
   $('extensions').setAttribute('tab', d.tab);
   placeExtensions();
   label($('history'), 'History');
@@ -180,6 +204,29 @@ function drawUpdate({ version, state, done, seen }) {
     ready: `Perch ${version} is in your Downloads`, failed: `Perch ${version} didn\u2019t download. Try again` }[state]);
   $('update').style.backgroundImage = state === 'busy' ? `linear-gradient(90deg, color-mix(in srgb, currentColor 35%, transparent) ${done}%, transparent ${done}%)` : '';
 }
+// A screen's button selects it, then opens its dropdown. Pressed twice, it fills
+// the window. Dragged onto another, the two trade places.
+let waiting, dragged = null;
+quads.forEach((b, i) => {
+  b.onclick = (e) => {
+    clearTimeout(waiting);
+    if (e.detail === 2) { if (i !== drawn.at) perch.send('screen', i); return perch.send('enlarge'); }
+    if (i !== drawn.at) return perch.send('screen', i);
+    if (shut.kind === 'screen' && performance.now() - shut.at < 400) return void (shut.kind = null); // this press closed it
+    if (e.detail === 0) return toggleMenu('screen'); // from the keyboard
+    waiting = setTimeout(() => toggleMenu('screen'), 220);
+  };
+  b.onpointerdown = (e) => { if (e.button === 0) dragged = i; };
+});
+const quadAt = (e) => quads.indexOf(e.target.closest?.('#quads button'));
+addEventListener('pointermove', (e) => { for (const [i, b] of quads.entries()) b.classList.toggle('onto', dragged !== null && i !== dragged && i === quadAt(e)); });
+addEventListener('pointerup', (e) => {
+  const to = quadAt(e);
+  if (dragged !== null && to >= 0 && to !== dragged) perch.send('swap', [dragged, to]);
+  dragged = null;
+  for (const b of quads) b.classList.remove('onto');
+});
+$('screens').onclick = () => toggleMenu('screens');
 $('fold').onclick = () => perch.send('fold');
 // Whether the pointer is on the toolbar, which in full screen keeps the Mac's menu bar off it.
 let over = false;

@@ -56,9 +56,11 @@
   #extensions.tucked { position: absolute; right: 12px; width: 28px; opacity: 0; pointer-events: none; overflow: hidden; }
   #extensions::part(action) { width: 28px; height: 28px; flex: none; border-radius: 6px; background-size: 18px; }
   #line { width: 1px; height: 18px; margin: 0 4px; background: currentColor; opacity: .3; flex: none; }
-  #sides { display: flex; flex: none; border-radius: 8px; margin-right: 2px; background: color-mix(in srgb, currentColor 10%, transparent); }
+  .group { display: flex; flex: none; border-radius: 8px; margin-right: 2px; background: color-mix(in srgb, currentColor 10%, transparent); }
   #gap { flex: 1; }
   #sides button { position: relative; }
+  #quads button { font-weight: 600; }
+  #quads button.onto { outline: 2px solid currentColor; } /* where a dragged one would land */
   #update { position: relative; }
   #messenger.new::after, #update.new::after { content: ''; position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: #ff3b30; box-shadow: 0 0 0 1.5px #fff; }
   #bar #messenger.new { opacity: 1; }
@@ -110,7 +112,9 @@
   <button id="fill"><svg><use/></svg></button>
 </div><button id="fold"><svg><use href="#caret-up"/></svg></button></div>
 <div id="bar" class="shut" hidden><div class="row">
-  <div id="sides"></div>
+  <button id="screens"><svg><use/></svg></button>
+  <div id="quads" class="group"><button>Q1</button><button>Q2</button><button>Q3</button><button>Q4</button></div>
+  <div id="sides" class="group"></div>
   <button id="back" data-tip="Back" aria-label="Back"><svg><use href="#arrow-left"/></svg></button>
   <button id="forward" data-tip="Forward" aria-label="Forward"><svg><use href="#arrow-right"/></svg></button>
   <button id="reload" data-tip="Refresh" aria-label="Refresh"><svg><use href="#arrow-clockwise"/></svg></button>

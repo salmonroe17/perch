@@ -18,7 +18,7 @@ fi
 [[ "$1" == setup ]] && exit
 if [[ ! -e app/mute-others || dev/mute-others.swift -nt app/mute-others ]]; then swiftc -O -target arm64-apple-macos14.2 dev/mute-others.swift -o app/mute-others; fi
 [[ "$1" == run ]] && exec npx electron .
-[[ "$1" == test ]] && exec node dev/test.mjs "${@:2}"
+[[ "$1" == test ]] && node dev/screens.mjs "${@:2:1}" && exec node dev/test.mjs "${@:2}"
 rm -rf out
 npx electron-packager . Perch --platform=darwin --arch=arm64 --out=out --overwrite \
   --app-bundle-id=ca.dezc.perch --icon=app/icon.icns --ignore='^/dev' --ignore='^/out' --ignore='^/app/mute-others$' --extra-resource=app/mute-others \

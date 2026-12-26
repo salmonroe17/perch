@@ -1,7 +1,7 @@
 const $ = (id) => document.getElementById(id);
 const HINT = `New windows open here. ${navigator.platform.startsWith('Win') ? 'Ctrl+Shift' : 'Shift+Cmd'}+H goes home.`;
 // What the toolbar can hold, in its order. The ones marked true can also go in its dropdown.
-const ITEMS = [['back', 'Back', 'arrow-left'], ['forward', 'Forward', 'arrow-right'], ['reload', 'Refresh', 'arrow-clockwise', true],
+const ITEMS = [['screens', 'Screens', 'grid-four', true], ['back', 'Back', 'arrow-left'], ['forward', 'Forward', 'arrow-right'], ['reload', 'Refresh', 'arrow-clockwise', true],
   ['home', 'Home', 'house', true], ['url', 'Address', 'globe'], ['pin', 'Float on top', 'push-pin-fill', true], ['sidebar', 'Sidebar', 'sidebar-simple', true], ['mute', 'Mute other apps', 'headphones', true],
   ['ads', 'Ad blocker', 'shield-check', true], ['popups', 'Pop-up blocker', 'prohibit', true], ['chat', 'Hide chat', 'chat-circle', true],
   ['history', 'History', 'clock-counter-clockwise', true], ['incognito', 'Incognito', 'detective', true],
@@ -244,14 +244,15 @@ function glyph(name, image) {
 function drawPreview() {
   if (!known) return;
   const now = current(), theme = themes.find((t) => t.id === now.theme), site = now.theme === 'site';
-  const d = { ...now, side: 'browser', canAdd: known.canAdd, update: known.update, extensions: known.extensions.map((x) => x.id), marks: known.marks.map((m) => ({ ...m, pinned: now.pinnedMarks.includes(m.url) })) };
+  const d = { ...now, side: 'browser', screens: known.screens, canAdd: known.canAdd, update: known.update, extensions: known.extensions.map((x) => x.id), marks: known.marks.map((m) => ({ ...m, pinned: now.pinnedMarks.includes(m.url) })) };
   const f = fit(d, wide), on = (yes, ...of) => (yes ? of : []);
   // In a wide window the spare room is left out, or the icons would be too small to read.
   let width = wide;
   while (width > 420 && JSON.stringify(fit(d, width - 20)) === JSON.stringify(f)) width -= 20;
   const button = (id) => glyph(ITEMS.find((i) => i[0] === id)?.[2] || now.sites.find((s) => s.id === id).icon);
-  const acts = (first) => f.acts.filter((id) => id !== 'sidebar' && FIRST_ROW.includes(id) === first).map(button);
-  const start = [...on(f.sides.length, has('div', 'sides', button('browser'), ...f.sides.map(button))), ...['back', 'forward'].filter((id) => f.places[id]).map(button),
+  const acts = (first) => f.acts.filter((id) => !['sidebar', 'screens'].includes(id) && FIRST_ROW.includes(id) === first).map(button);
+  const quads = Array.from({ length: d.screens }, (_, i) => has('b', '', 'Q' + (i + 1)));
+  const start = [...on(f.acts.includes('screens'), button('screens')), ...on(d.screens > 1, has('div', 'sides', ...quads)), ...on(f.sides.length, has('div', 'sides', button('browser'), ...f.sides.map(button))), ...['back', 'forward'].filter((id) => f.places[id]).map(button),
     ...acts(true), has('div', f.places.url ? 'url' : 'gap')];
   const rest = [...acts(false), ...['sidebar'].filter((id) => f.acts.includes(id)).map(button), /* last of them, as in strip.html */ ...extensionsAt(d, 'bar').map((id) => glyph('puzzle-piece', known.extensions.find((x) => x.id === id).icon)), ...on(f.more, glyph('dots-three')),
     ...on(f.line, has('div', 'line')), ...f.marks.map((i) => glyph('globe', d.marks[i].icon)), ...on(f.moreMarks, glyph('bookmarks-simple')), ...on(f.add, glyph('plus')),

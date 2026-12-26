@@ -29,12 +29,14 @@ const SIDEBAR = 220, SIDEBAR_LOW = 84; // its width, or its height along the bot
 const SLIDE = 220; // milliseconds; strip.html uses the same
 const MAX_BOOKMARKS = 40;
 const MAX_PINNED = 3; // bookmarks on the toolbar itself; the rest are in its dropdown
-const ACTIONS = ['reload', 'home', 'pin', 'sidebar', 'mute', 'ads', 'popups', 'chat', 'history', 'incognito']; // buttons that can move into a dropdown
+const ACTIONS = ['screens', 'reload', 'home', 'pin', 'sidebar', 'mute', 'ads', 'popups', 'chat', 'history', 'incognito']; // buttons that can move into a dropdown
 const HIDEABLE = ['messenger', 'youtube', 'back', 'forward', 'url', ...ACTIONS, 'bookmarks', 'add', 'update', 'settings'];
 const ADDED = /^(ext:[a-p]{32}|site-[a-z0-9]{1,16})$/; // extensions and added sites are placed like the other buttons
 const placedIn = (list, known) => (Array.isArray(list) ? [...known.filter((id) => list.includes(id)), ...new Set(list.filter((id) => ADDED.test(id)))] : []);
 const BOX = { width: 584, height: 68 };
-const MENU = { width: 264, wide: 440, row: 34, around: 36, most: 12 }; // sizes from box.html
+const MENU = { width: 264, wide: 440, row: 34, around: 36, most: 12, field: 50 }; // sizes from box.html
+const MOST_SCREENS = 4;
+const GAP = 2; // between screens; the window's color shows through
 const file = (name) => path.join(__dirname, name);
 
 if (process.env.PERCH_DATA) app.setPath('userData', process.env.PERCH_DATA); // tests
@@ -47,7 +49,7 @@ app.commandLine.appendSwitch('disable-features', 'SpareRendererForSitePerProcess
 // Look like plain Chrome, so sites don't serve a cut-down page.
 app.userAgentFallback = app.userAgentFallback.replace(/ (Electron|perch)\/\S+/gi, '');
 
-const shells = new Set(); // { win, page, box }
+const shells = new Set(); // the windows; see newShell
 let last = null; // the window used most recently
 
 // ---------- saved size, position and page ----------
@@ -83,8 +85,11 @@ function fill(shell) {
 function remember(shell) {
   if (shell !== last || shell.win.isDestroyed()) return;
   if (!isFilled(shell.win) && !shell.win.isMinimized()) state.bounds = shell.win.getBounds();
-  const url = shell.page.webContents.getURL();
-  if (!shell.private && /^https?:/.test(url)) state.url = url;
+  if (!shell.private) {
+    const [first, ...rest] = shell.panes.map(entryOf);
+    if (first.url) state.url = first.url;
+    state.screens = { count: shell.panes.length, list: [first, ...rest, ...shell.spare].slice(0, MOST_SCREENS) };
+  }
   clearTimeout(saveTimer);
   saveTimer = setTimeout(writeState, 400);
 }
@@ -130,40 +135,154 @@ function lock(wc) {
   wc.setWindowOpenHandler(() => ({ action: 'deny' }));
 }
 
-// The web page itself. A window gets a new one when incognito is switched.
-function newPage(shell) {
-  const { win } = shell;
-  const page = new WebContentsView(shell.private ? { webPreferences: { session: shell.private } } : {});
+// ---------- screens ----------
+
+// A window holds one to four screens ("panes"), each with a web page and its own
+// Messenger, YouTube and so on. One is selected: the toolbar and the shortcuts act
+// on it, so for them a window's page, side and so on are that screen's.
+function newShell(win, ses) {
+  return { win, panes: [], at: 0, big: false /* the selected screen fills the window */, held: null /* the screen that keeps the sound */, spare: [] /* what closed screens showed */,
+    private: ses, box: null, menu: null, top: null,
+    get pane() { return this.panes[this.at]; },
+    get page() { return this.pane.page; },
+    get sides() { return this.pane.sides; },
+    get side() { return this.pane.side; },
+    get alone() { return this.panes.length === 1 || this.big; }, // one screen has the whole window
+    get full() { return this.alone && this.pane.full; } };
+}
+const newPane = (shell, entry) => ({ shell, entry, page: null, sides: {}, side: 'browser', full: false, theme: null, icon: null, before: null });
+const paneOf = (wc) => { for (const s of shells) for (const p of s.panes) if (viewsOf(p).some((v) => v.webContents === wc)) return p; };
+const viewsOf = (pane) => [pane.page, ...Object.values(pane.sides)];
+const heard = (shell) => (shell.panes.includes(shell.held) ? shell.held : shell.pane);
+const titleOf = (pane) => { const wc = front(pane).webContents; return wc.getTitle() || hostOf(wc); };
+// What to open again next time: the page, what the switch was on, and where that was.
+function entryOf(pane) {
+  const web = (view, meant) => [addressOf(view.webContents), meant].find((url) => /^https?:/.test(url || '')) || null; // meant: until it has loaded
+  return { url: web(pane.page, pane.entry.url), side: pane.side, at: pane.side === 'browser' ? null : web(front(pane), pane.entry.at) };
+}
+// Where each screen goes: 1, 2 side by side, 2 above 1, or 4 quarters.
+function places(count, { x, y, width, height }) {
+  if (count === 1) return [{ x, y, width, height }];
+  const left = Math.floor((width - GAP) / 2), above = Math.floor((height - GAP) / 2);
+  const cols = [{ x, width: left }, { x: x + left + GAP, width: width - left - GAP }];
+  if (count === 2) return cols.map((c) => ({ ...c, y, height }));
+  const low = { y: y + above + GAP, height: height - above - GAP };
+  return [...cols.map((c) => ({ ...c, y, height: above })), ...(count === 3 ? [{ x, width, ...low }] : cols.map((c) => ({ ...c, ...low })))];
+}
+// One screen at a time is heard: the selected one, unless another keeps the sound.
+function hush(shell) {
+  for (const p of shell.panes) for (const v of viewsOf(p)) v.webContents.setAudioMuted(shell.panes.length > 1 && p !== heard(shell));
+}
+// After the screens, or which is selected, change.
+function settle(shell) {
+  shell.layout();
+  hush(shell);
+  selectFront(shell);
+  shell.win.setTitle(titleOf(shell.pane) || 'Perch');
+  shell.paint();
+  drawSettings();
+  remember(shell);
+}
+function select(shell, pane) {
+  if (!shell.panes.includes(pane) || pane === shell.pane) return;
+  hideBox(shell);
+  shell.at = shell.panes.indexOf(pane);
+  settle(shell);
+  front(shell).webContents.focus();
+}
+function addPane(shell, entry = {}) {
+  const pane = newPane(shell, entry);
+  shell.panes.push(pane);
+  newPage(pane);
+  pane.page.webContents.loadURL(entry.url || home()).catch(() => {});
+  // Messenger is in one screen at a time, so it doesn't come back by itself.
+  if (entry.side && !['browser', 'messenger'].includes(entry.side) && siteOf(entry.side) && !isHidden(entry.side)) {
+    pane.sides[entry.side] = newSide(pane, sides.open(siteOf(entry.side)), entry.at);
+    pane.side = entry.side;
+  }
+  return pane;
+}
+function closePane(pane) {
+  const { shell } = pane, selected = shell.pane;
+  const other = shell.panes.find((p) => p !== pane);
+  if (!other) return;
+  if (pane.sides.messenger) moveMessenger(pane, selected === pane ? other : selected); // or no message would be noticed
+  shell.panes.splice(shell.panes.indexOf(pane), 1);
+  shell.at = Math.max(0, shell.panes.indexOf(selected));
+  if (shell.panes.length === 1) shell.big = false;
+  for (const v of viewsOf(pane)) { shell.win.contentView.removeChildView(v); v.webContents.close(); }
+}
+function moveMessenger(from, to) {
+  if (from.side === 'messenger') from.side = 'browser';
+  to.sides.messenger = from.sides.messenger;
+  delete from.sides.messenger;
+}
+function setScreens(shell, count) {
+  count = Math.max(1, Math.min(MOST_SCREENS, Math.round(Number(count)) || 1));
+  if (count === shell.panes.length) return;
+  closeBox(shell);
+  const gone = [];
+  while (shell.panes.length > count) { // the last go first, but the selected one stays
+    const pane = shell.panes.findLast((p) => p !== shell.pane);
+    gone.unshift(entryOf(pane));
+    closePane(pane);
+  }
+  shell.spare.unshift(...gone);
+  while (shell.panes.length < count) addPane(shell, shell.spare.shift());
+  shell.big = false;
+  makeRoom();
+  settle(shell);
+  front(shell).webContents.focus();
+}
+function enlarge(shell) {
+  if (shell.panes.length === 1) return;
+  closeBox(shell);
+  shell.big = !shell.big;
+  settle(shell);
+}
+function swap(shell, a, b) {
+  const { panes, pane } = shell;
+  if (!panes[a] || !panes[b] || a === b) return;
+  [panes[a], panes[b]] = [panes[b], panes[a]];
+  shell.at = panes.indexOf(pane);
+  settle(shell);
+}
+
+// The web page itself. A screen gets a new one when incognito is switched.
+function newPage(pane) {
+  const { shell } = pane, { win } = shell;
+  const page = new WebContentsView({ webPreferences: { focusOnNavigation: false, ...(shell.private && { session: shell.private }) } });
   const wc = page.webContents;
-  shell.page = page;
-  shell.icon = shell.theme = null;
+  pane.page = page;
+  pane.icon = pane.theme = null;
   const hidden = !!shell.private; // fixed now: the window can switch before this page is gone
   win.contentView.addChildView(page);
   if (shell.box) win.contentView.addChildView(shell.box); // back on top
   if (!shell.private) selectFront(shell, wc);
-  wc.on('did-change-theme-color', (_e, color) => { shell.theme = color; shell.paint(); });
+  wc.on('did-change-theme-color', (_e, color) => { pane.theme = color; shell.paint(); });
   wc.on('page-favicon-updated', (_e, urls) => {
-    shell.icon = urls[0];
+    pane.icon = urls[0];
     const mark = bookmarks().find((b) => !b.icon && b.url === wc.getURL());
-    if (mark) fillIcon(mark, shell.icon);
+    if (mark) fillIcon(mark, pane.icon);
   });
-  wc.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) shell.icon = null; });
+  wc.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) pane.icon = null; });
   wireChat(shell, wc);
   wc.on('page-title-updated', (_e, title) => {
-    win.setTitle(title);
+    if (pane === shell.pane && pane.side === 'browser') win.setTitle(title);
+    if (shell.panes.length > 1) shell.draw(); // the screens' buttons are named after their pages
     if (!hidden) history.name(wc.getURL(), title);
   });
   const arrived = (url, title) => {
-    if (shell.page !== page) return; // the page being replaced
+    if (pane.page !== page) return; // the page being replaced
     if (!hidden) { history.add(url, title); history.lookForGame(wc, url).catch(console.error); }
     remember(shell);
     shell.draw();
   };
   wc.on('did-navigate', (_e, url) => arrived(url)); // its title comes later
   wc.on('did-navigate-in-page', (_e, url, isMain) => { if (isMain) arrived(url, wc.getTitle()); });
-  // Full-screen video fills this window rather than the whole display.
-  wc.on('enter-html-full-screen', () => { if (shell.page === page) { shell.full = true; shell.layout(); } });
-  wc.on('leave-html-full-screen', () => { if (shell.page === page) { shell.full = false; shell.layout(); } });
+  // Full-screen video fills its own screen rather than the whole display.
+  wc.on('enter-html-full-screen', () => { if (pane.page === page) { pane.full = true; shell.layout(); } });
+  wc.on('leave-html-full-screen', () => { if (pane.page === page) { pane.full = false; shell.layout(); } });
   wirePage(wc, win);
 }
 
@@ -189,20 +308,20 @@ function tidyPrivate() {
   Promise.all([old.clearStorageData(), old.clearCache(), old.clearAuthCache()]).catch(console.error);
 }
 function switchIncognito(shell) {
-  const old = shell.page;
-  // Going private keeps the page; coming back returns to the last normal one.
-  const url = shell.private ? shell.before : addressOf(old.webContents);
-  shell.before = url;
-  shell.private = shell.private ? null : startPrivate();
-  shell.full = false;
   closeBox(shell);
-  newPage(shell);
+  const old = shell.panes.map((p) => p.page), leaving = !!shell.private;
+  // Going private keeps the pages; coming back returns to the last normal ones.
+  const urls = shell.panes.map((p) => (leaving ? p.before : addressOf(p.page.webContents)) || '');
+  shell.private = leaving ? null : startPrivate();
+  if (leaving) shell.spare = []; // may hold private pages
+  shell.panes.forEach((p, i) => { p.before = leaving ? null : urls[i]; p.full = false; });
+  for (const p of new Set([shell.pane, ...shell.panes])) newPage(p); // the selected one first: extensions are told of it, and may not see a private page
   shell.layout();
+  hush(shell);
   shell.paint();
-  shell.win.contentView.removeChildView(old);
-  old.webContents.close();
+  for (const page of old) { shell.win.contentView.removeChildView(page); page.webContents.close(); }
   tidyPrivate();
-  shell.page.webContents.loadURL(/^https?:/.test(url) ? url : home()).catch(() => {});
+  shell.panes.forEach((p, i) => p.page.webContents.loadURL(/^https?:/.test(urls[i]) ? urls[i] : home()).catch(() => {}));
   shell.page.webContents.focus();
 }
 
@@ -210,7 +329,7 @@ function switchIncognito(shell) {
 
 const sites = () => sides.list(state.sites);
 const siteOf = (id) => sites().find((s) => s.id === id);
-const front = (shell) => (shell && (shell.sides[shell.side] || shell.page));
+const front = (at) => (at && (at.sides[at.side] || at.page)); // of a screen, or of a window's selected one
 // Extensions act on whichever page shows, but never on an incognito one.
 const seenByExtensions = (shell) => !shell.private || shell.side !== 'browser';
 let telling = false; // Perch is telling the extensions, not the other way round
@@ -221,31 +340,31 @@ function selectFront(shell, added) {
     if (seenByExtensions(shell)) extensions.selectTab(front(shell).webContents);
   } finally { telling = false; }
 }
-const pagesOf = (shell) => [shell.page, ...Object.values(shell.sides)].map((v) => v.webContents);
-function show(shell, side) {
-  if (!shell || shell.side === side || !siteOf(side)) return;
+const pagesOf = (shell) => shell.panes.flatMap(viewsOf).map((v) => v.webContents);
+function show(shell, side, pane = shell?.pane) {
+  if (!shell || pane.side === side || !siteOf(side)) return;
   closeBox(shell);
-  if (side !== 'browser') shell.sides[side] ||= newSide(shell, sides.open(siteOf(side))); // made on first use
-  shell.full = false;
-  front(shell).setVisible(false); // it goes on playing, but isn't drawn
-  shell.side = side;
-  shell.layout();
-  front(shell).setVisible(true);
-  selectFront(shell);
-  shell.draw();
-  front(shell).webContents.focus();
+  const holder = side === 'messenger' && shell.panes.find((p) => p !== pane && p.sides.messenger);
+  if (holder) moveMessenger(holder, pane);
+  if (side !== 'browser') pane.sides[side] ||= newSide(pane, sides.open(siteOf(side))); // made on first use
+  pane.full = false;
+  pane.side = side; // the one it covers goes on playing, but isn't drawn
+  settle(shell);
+  if (pane === shell.pane) front(shell).webContents.focus();
 }
 // Once signed in, one window keeps Messenger loaded, or no message would be noticed.
+const hasMessenger = () => [...shells].some((s) => s.panes.some((p) => p.sides.messenger));
 async function listenForMessages() {
-  if (isHidden('messenger') || [...shells].some((s) => s.sides.messenger) || !(await sides.messenger.signedIn(session.defaultSession.cookies))) return;
+  if (isHidden('messenger') || hasMessenger() || !(await sides.messenger.signedIn(session.defaultSession.cookies))) return;
   const shell = last;
-  if (shell && !shell.win.isDestroyed() && ![...shells].some((s) => s.sides.messenger)) shell.sides.messenger = newSide(shell, sides.messenger);
+  if (shell && !shell.win.isDestroyed() && !hasMessenger()) { shell.sides.messenger = newSide(shell.pane, sides.messenger); hush(shell); }
 }
-function newSide(shell, site) {
-  const view = new WebContentsView();
+function newSide(pane, site, url) {
+  const { shell } = pane, own = () => paneOf(wc) || pane; // Messenger can move to another screen
+  const view = new WebContentsView({ webPreferences: { focusOnNavigation: false } });
   const wc = view.webContents;
   view.setVisible(false); // until it is switched to
-  view.setBounds(front(shell).getBounds());
+  view.setBounds(front(pane).getBounds());
   shell.win.contentView.addChildView(view);
   if (shell.box) shell.win.contentView.addChildView(shell.box); // back on top
   wirePage(wc, shell.win);
@@ -255,8 +374,8 @@ function newSide(shell, site) {
   const leave = (url) => {
     const to = /^https?:/.test(url) && site.real(sides.parse(url));
     if (!to || adblock.isAd(to, wc.getURL())) return;
-    show(shell, 'browser');
-    shell.page.webContents.loadURL(to).catch(() => {});
+    show(shell, 'browser', own());
+    own().page.webContents.loadURL(to).catch(() => {});
   };
   wc.setWindowOpenHandler(({ url }) => {
     if (is(site.pops, url)) return { action: 'allow', overrideBrowserWindowOptions: { fullscreenable: false, alwaysOnTop: onTop(), autoHideMenuBar: true } };
@@ -272,32 +391,35 @@ function newSide(shell, site) {
   // These sites also change pages without a real navigation.
   wc.on('did-navigate-in-page', (_e, url, isMain) => {
     if (!isMain) return;
-    if (is(site.belongs, url)) return shell.draw();
+    if (is(site.belongs, url)) { remember(shell); return shell.draw(); }
     wc.navigationHistory.goBack();
     leave(url);
   });
   wc.on('did-navigate', async (_e, url) => {
+    remember(shell);
     shell.draw();
     if (await site.astray?.(sides.parse(url), wc.session.cookies)) wc.loadURL(site.home).catch(() => {});
   });
   wc.on('dom-ready', () => { if (is(site.styled, wc.getURL())) wc.insertCSS(site.css).catch(() => {}); });
   wireChat(shell, wc);
-  wc.on('enter-html-full-screen', () => { shell.full = true; shell.layout(); });
-  wc.on('leave-html-full-screen', () => { shell.full = false; shell.layout(); });
-  wc.loadURL(site.home).catch(() => {});
+  wc.on('page-title-updated', () => { if (shell.panes.length > 1) shell.draw(); });
+  wc.on('enter-html-full-screen', () => { own().full = true; shell.layout(); });
+  wc.on('leave-html-full-screen', () => { own().full = false; shell.layout(); });
+  wc.loadURL(is(site.belongs, url) ? url : site.home).catch(() => {});
   return view;
 }
 
 // ---------- sidebar ----------
 
 const sidebarSide = () => (['left', 'bottom'].includes(state.sidebarSide) ? state.sidebarSide : 'right');
-const leastWidth = () => (state.sidebar && sidebarSide() !== 'bottom' ? 360 + SIDEBAR : 360);
-const leastHeight = () => (state.sidebar && sidebarSide() === 'bottom' ? 160 + SIDEBAR_LOW : 160);
-// Windows too small for the sidebar grow.
+const leastWidth = (count) => (count > 1 ? 480 : 360) + (state.sidebar && sidebarSide() !== 'bottom' ? SIDEBAR : 0);
+const leastHeight = (count) => (count > 2 ? 300 : 160) + (state.sidebar && sidebarSide() === 'bottom' ? SIDEBAR_LOW : 0);
+// Windows too small for the sidebar or their screens grow.
 function makeRoom() {
-  for (const { win } of shells) {
-    win.setMinimumSize(leastWidth(), leastHeight());
-    const b = win.getBounds(), width = Math.max(b.width, leastWidth()), height = Math.max(b.height, leastHeight());
+  for (const { win, panes } of shells) {
+    const w = leastWidth(panes.length), h = leastHeight(panes.length);
+    win.setMinimumSize(w, h);
+    const b = win.getBounds(), width = Math.max(b.width, w), height = Math.max(b.height, h);
     if ((width === b.width && height === b.height) || isFilled(win)) continue;
     const area = screen.getDisplayMatching(b).workArea;
     win.setBounds({ width, height, x: Math.max(area.x, Math.min(b.x, area.x + area.width - width)), y: Math.max(area.y, Math.min(b.y, area.y + area.height - height)) });
@@ -325,42 +447,50 @@ function keepScores() {
 function openWindow(url, ses = null) {
   const bounds = savedBounds();
   if (last && !last.win.isDestroyed()) { bounds.x += 28; bounds.y += 28; }
-  bounds.width = Math.max(bounds.width, leastWidth());
-  bounds.height = Math.max(bounds.height, leastHeight());
+  // The last window's screens come back only in a window opened without an address.
+  const kept = !url && !ses && state.screens?.list?.length ? state.screens : { count: 1, list: [] };
+  const count = Math.max(1, Math.min(MOST_SCREENS, Number(kept.count) || 1)), entries = kept.list.filter(Boolean).slice(0, MOST_SCREENS);
+  bounds.width = Math.max(bounds.width, leastWidth(count));
+  bounds.height = Math.max(bounds.height, leastHeight(count));
   const win = new BrowserWindow({
-    ...bounds, minWidth: leastWidth(), minHeight: leastHeight(), show: false,
+    ...bounds, minWidth: leastWidth(count), minHeight: leastHeight(count), show: false,
     webPreferences: { preload: file('strip-preload.js'), sandbox: false } /* our own page; the preload needs a module */,
     ...KIND, ...appicon.options(), frame: false, fullscreenable: false, title: 'Perch',
   });
   float(win);
-  const shell = { win, page: null, sides: {}, side: 'browser', private: ses, box: null, menu: null, full: false, top: null, theme: null, icon: null };
+  const shell = newShell(win, ses);
   shells.add(shell);
   last = shell;
 
-  let settle;
-  // The page slides, and is resized only once, so a playing video stays smooth.
+  let settling;
+  // The pages slide, and are resized only once, so a playing video stays smooth.
   const layout = (slide) => {
     const [w, h] = win.getContentSize();
     const top = shell.full ? 0 : stripHeight() + (state.toolbar !== false ? toolbarHeight() : 0);
     const side = state.sidebar && !shell.full && sidebarSide();
-    const x = side === 'left' ? SIDEBAR : 0, width = w - (side && side !== 'bottom' ? SIDEBAR : 0), bottom = h - (side === 'bottom' ? SIDEBAR_LOW : 0); // for the page
-    const place = [x, width, bottom].join();
+    const x = side === 'left' ? SIDEBAR : 0, width = w - (side && side !== 'bottom' ? SIDEBAR : 0), bottom = h - (side === 'bottom' ? SIDEBAR_LOW : 0); // for the pages
+    const place = [x, width, bottom, shell.panes.length, shell.big].join();
     if (slide && top === shell.top && place === shell.place) return;
-    clearTimeout(settle);
+    clearTimeout(settling);
+    const seen = shell.alone ? [shell.pane] : shell.panes;
+    const put = (y, height, how) => places(seen.length, { x, y, width, height }).forEach((r, i) => front(seen[i]).setBounds(r, how));
     if (slide && top !== shell.top && !systemPreferences.getAnimationSettings().prefersReducedMotion) {
       const height = bottom - Math.min(top, shell.top);
-      front(shell).setBounds({ x, y: shell.top, width, height });
-      front(shell).setBounds({ x, y: top, width, height }, { animate: { duration: SLIDE, easing: 'ease-in-out' } });
-      settle = setTimeout(() => { if (!win.isDestroyed()) layout(); }, SLIDE + 20);
-    } else front(shell).setBounds({ x, y: top, width, height: bottom - top });
+      put(shell.top, height);
+      put(top, height, { animate: { duration: SLIDE, easing: 'ease-in-out' } });
+      settling = setTimeout(() => { if (!win.isDestroyed()) layout(); }, SLIDE + 20);
+    } else put(top, bottom - top);
+    for (const p of shell.panes) for (const v of viewsOf(p)) v.setVisible(v === front(p) && seen.includes(p));
     shell.top = top;
     shell.place = place;
     if (shell.menu) {
-      const width = Math.min(shell.menu.wide ? MENU.wide : MENU.width, w), height = Math.min(Math.min(shell.menu.items.length, MENU.most) * MENU.row + MENU.around, h - top);
-      return shell.box.setBounds({ x: Math.round(Math.max(0, Math.min(shell.menu.center - width / 2, w - width))), y: top, width, height });
+      const { items, wide, field, center } = shell.menu;
+      const width = Math.min(wide ? MENU.wide : MENU.width, w), height = Math.min(Math.min(items.length, field == null ? MENU.most : 14) * MENU.row + MENU.around + (field == null ? 0 : MENU.field), h - top);
+      return shell.box.setBounds({ x: Math.round(Math.max(0, Math.min(center - width / 2, w - width))), y: top, width, height });
     }
-    const bw = Math.min(BOX.width, w);
-    shell.box?.setBounds({ x: Math.round((w - bw) / 2), y: top, width: bw, height: BOX.height });
+    const over = shell.alone ? { x: 0, y: top, width: w } : front(shell).getBounds(); // the find box is over its own screen
+    const bw = Math.min(BOX.width, over.width);
+    shell.box?.setBounds({ x: Math.round(over.x + (over.width - bw) / 2), y: over.y, width: bw, height: BOX.height });
   };
   const paint = () => {
     const theme = themeOf(state.theme);
@@ -374,15 +504,21 @@ function openWindow(url, ses = null) {
   shell.draw = () => {
     if (win.isDestroyed()) return;
     win.webContents.send('draw', {
-      open: state.toolbar !== false, strip: stripHeight(), bar: toolbarHeight(), ads: state.blockAds !== false, muted, chatOff: chatOff(shell), onTop: onTop(), filled: isFilled(win), ...toolbarChoices(), theme: themeOf(state.theme)?.css || null, popupsBlocked: popupsBlocked(), tab: front(shell).webContents.id, side: shell.side, sites: sites(), unread: unread.any(), sidebarOn: !!state.sidebar, sidebar: !!state.sidebar && !shell.full, sidebarSide: sidebarSide(), scoresShut: scoresShut(), scores: scores.list(leagues()), update: { ...update.now, seen: update.now.version === state.updateSeen }, extensions: seenByExtensions(shell) ? extensions.ids() : [], incognito: !!shell.private, dark: shell.dark,
+      open: state.toolbar !== false, strip: stripHeight(), bar: toolbarHeight(), ads: state.blockAds !== false, muted, chatOff: chatOff(shell), onTop: onTop(), filled: isFilled(win), ...toolbarChoices(), theme: themeOf(state.theme)?.css || null, popupsBlocked: popupsBlocked(), tab: front(shell).webContents.id, side: shell.side, screens: shell.panes.length, at: shell.at, big: shell.big, heard: shell.panes.indexOf(heard(shell)), held: heard(shell) === shell.held, names: shell.panes.length > 1 ? shell.panes.map(titleOf) : [], siteKeys: MAC ? '\u2325\u2318' : 'Alt+', sites: sites(), unread: unread.any(), sidebarOn: !!state.sidebar, sidebar: !!state.sidebar && !shell.full, sidebarSide: sidebarSide(), scoresShut: scoresShut(), scores: scores.list(leagues()), update: { ...update.now, seen: update.now.version === state.updateSeen }, extensions: seenByExtensions(shell) ? extensions.ids() : [], incognito: !!shell.private, dark: shell.dark,
       address: addressOf(shell.page.webContents),
       canBack: front(shell).webContents.navigationHistory.canGoBack(), canForward: front(shell).webContents.navigationHistory.canGoForward(),
       marks: drawnMarks(), canAdd: bookmarks().length < MAX_BOOKMARKS,
     });
   };
   win.webContents.on('did-finish-load', shell.draw);
-  newPage(shell);
+  const goHome = state.start === 'home', first = entries[0] || {};
+  // One screen starts on the browser; several start as they were.
+  addPane(shell, url ? { url } : { ...(count > 1 && !goHome ? first : {}), url: goHome ? null : state.url });
+  for (let i = 1; i < count; i++) addPane(shell, goHome ? {} : entries[i]);
+  shell.spare = entries.slice(count);
   layout();
+  hush(shell);
+  selectFront(shell);
   paint();
   nativeTheme.on('updated', paint);
   win.on('resize', () => { layout(); remember(shell); if (last === shell) settings?.webContents.send('width', win.getContentSize()[0]); });
@@ -401,11 +537,10 @@ function openWindow(url, ses = null) {
     nativeTheme.off('updated', paint);
     shells.delete(shell);
     if (last === shell) last = [...shells].at(-1) || null;
-    shell.page.webContents?.close();
-    for (const view of Object.values(shell.sides)) view.webContents?.close();
+    for (const view of shell.panes.flatMap(viewsOf)) view.webContents?.close();
     if (shells.size) listenForMessages().catch(console.error);
     tidyPrivate();
-    clearTimeout(settle);
+    clearTimeout(settling);
     if (shell.tip && !shell.tip.isDestroyed()) shell.tip.destroy();
     shell.box?.webContents?.close();
   });
@@ -420,9 +555,8 @@ function openWindow(url, ses = null) {
 
   lock(win.webContents);
   win.loadFile(file('strip.html'));
-  shell.page.webContents.loadURL(url || (state.start !== 'home' && state.url) || home()).catch(() => {});
   win.show();
-  shell.page.webContents.focus();
+  front(shell).webContents.focus();
   return shell;
 }
 
@@ -472,9 +606,17 @@ async function openBox(shell, mode) {
   if (shell.menu) closeBox(shell);
   const box = await boxOf(shell);
   if (shell.win.isDestroyed()) return;
+  shell.layout(); // over the selected screen
   box.setVisible(true);
   box.webContents.focus();
   box.webContents.send('open', { mode, value: mode === 'address' ? addressOf(shell.page.webContents) : '' });
+}
+// Without giving the keyboard back to the page.
+function hideBox(shell) {
+  if (shell.menu) return closeBox(shell, true);
+  if (!shell.box?.getVisible()) return;
+  front(shell).webContents.stopFindInPage('keepSelection');
+  shell.box.setVisible(false);
 }
 function closeBox(shell, leaveFocus) {
   if (!shell || shell.win.isDestroyed()) return;
@@ -496,6 +638,7 @@ ipcMain.on('go', (e, text) => {
   const url = shell && toUrl(String(text));
   if (!url) return;
   closeBox(shell);
+  show(shell, 'browser');
   shell.page.webContents.loadURL(url).catch(() => {});
 });
 ipcMain.on('find', (e, text, forward, fresh) => {
@@ -510,7 +653,8 @@ ipcMain.on('menu-pick', (e, id, right, stay) => {
   const shell = fromBox(e);
   if (!shell?.menu) return;
   const page = /^history:(\d+)$/.exec(id) && history.all()[id.slice(8)];
-  if (!stay) closeBox(shell, id === 'history');
+  if (!stay) closeBox(shell, ['history', 'screens'].includes(id)); // these open a dropdown of their own
+  if (page && !right) show(shell, 'browser');
   if (page) return right || shell.page.webContents.loadURL(page.url).catch(() => {});
   if (id === 'history-clear') return history.clear();
   shell.win.webContents.send('pick', { id: String(id), right: !!right });
@@ -556,7 +700,8 @@ strip('popups', () => change({ blockPopups: !popupsBlocked() }));
 // Sites whose chat is hidden, by host name.
 const hostOf = (wc) => { try { return new URL(addressOf(wc)).hostname; } catch { return ''; } };
 // Incognito covers the web page only; Messenger and YouTube stay signed in.
-const isPrivate = (shell, wc) => !!shell.private && wc === shell.page.webContents;
+const isPage = (shell, wc) => shell.panes.some((p) => p.page.webContents === wc);
+const isPrivate = (shell, wc) => !!shell.private && isPage(shell, wc);
 let privateChat = []; // the same for incognito, never saved
 const chatSites = (hidden) => (hidden ? privateChat : Array.isArray(state.chatOff) ? state.chatOff : []);
 const chatOff = (shell, wc = front(shell).webContents) => chatSites(isPrivate(shell, wc)).includes(hostOf(wc));
@@ -590,11 +735,11 @@ function historyItems() {
 strip('menu', async (shell, m) => {
   if (m.refresh && !shell.menu) return;
   const items = m.kind === 'history' ? historyItems() : m.items;
-  shell.menu = { items, center: Number(m.center) || 0, wide: m.kind === 'history' };
+  shell.menu = { items, center: Number(m.center) || 0, wide: m.kind === 'history', field: m.kind === 'screen' ? (shell.side === 'browser' ? addressOf(shell.page.webContents) : '') : null };
   const box = await boxOf(shell);
   if (shell.win.isDestroyed() || !shell.menu) return;
   shell.layout();
-  box.webContents.send('open', { mode: 'menu', items, refresh: !!m.refresh });
+  box.webContents.send('open', { mode: 'menu', items, refresh: !!m.refresh, field: shell.menu.field });
   if (m.refresh) return;
   box.setVisible(true);
   box.webContents.focus();
@@ -616,7 +761,20 @@ strip('scores-refresh', (_shell, id) => scores.load(id, drawAll));
 strip('minimize', (shell) => shell.win.minimize());
 strip('fill', fill);
 strip('over', rise);
-strip('side', show);
+strip('side', (shell, id) => show(shell, id));
+strip('screens', setScreens);
+strip('screen', (shell, i) => { select(shell, shell.panes[i]); front(shell).webContents.focus(); });
+strip('swap', (shell, [a, b]) => swap(shell, a, b));
+strip('enlarge', enlarge);
+strip('close-screen', (shell) => {
+  if (shell.panes.length === 1) return;
+  closeBox(shell);
+  closePane(shell.pane);
+  makeRoom();
+  settle(shell);
+  front(shell).webContents.focus();
+});
+strip('sound', (shell) => { shell.held = shell.held === shell.pane ? null : shell.pane; hush(shell); shell.draw(); });
 strip('incognito', switchIncognito);
 strip('settings', () => openSettings());
 strip('tip', (shell, tip) => {
@@ -642,10 +800,11 @@ strip('tip', (shell, tip) => {
   shell.tip.contentView.setImage(image);
   shell.tip.showInactive();
 });
-strip('home', (shell) => { shell.page.webContents.loadURL(home()).catch(() => {}); });
-strip('back', (shell) => front(shell).webContents.navigationHistory.goBack());
-strip('forward', (shell) => front(shell).webContents.navigationHistory.goForward());
-strip('reload', (shell) => front(shell).webContents.reload());
+const goingOn = (run) => (shell) => { run(front(shell).webContents); front(shell).webContents.focus(); };
+strip('home', (shell) => { shell.page.webContents.loadURL(home()).catch(() => {}); shell.page.webContents.focus(); });
+strip('back', goingOn((wc) => wc.navigationHistory.goBack()));
+strip('forward', goingOn((wc) => wc.navigationHistory.goForward()));
+strip('reload', goingOn((wc) => wc.reload()));
 strip('leave', (shell) => front(shell).webContents.focus());
 strip('type', (shell, text) => {
   const url = toUrl(String(text));
@@ -670,7 +829,7 @@ strip('add', async (shell) => {
   const url = wc.getURL();
   if (!/^https?:/.test(url) || bookmarks().length >= MAX_BOOKMARKS || bookmarks().some((b) => b.url === url)) return;
   const mark = { url, title: wc.getTitle() || new URL(url).hostname, icon: null, pinned: pinnedMarks().length < MAX_PINNED };
-  const icon = shell.icon;
+  const { icon } = shell.pane;
   change({ bookmarks: [...bookmarks(), mark] });
   await fillIcon(mark, icon);
 });
@@ -692,12 +851,12 @@ strip('mark-menu', (shell, i) => {
 let settings = null;
 // The toolbar's color with no theme picked: the page's own.
 function siteColor(shell) {
-  const color = shell?.theme || (nativeTheme.shouldUseDarkColors ? '#202124' : '#ffffff');
+  const color = shell?.pane.theme || (nativeTheme.shouldUseDarkColors ? '#202124' : '#ffffff');
   const [red, green, blue] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
   return { color, dark: red * 0.299 + green * 0.587 + blue * 0.114 < 150 };
 }
 function drawSettings() {
-  settings?.webContents.send('draw', { home: home(), start: state.start === 'home' ? 'home' : 'last', theme: themeOf(state.theme)?.id || 'site', themes: THEMES, icon: appicon.idOf(state.icon), icons: appicon.list(), ...toolbarChoices(), maxPinned: MAX_PINNED, marks: drawnMarks(), extensions: extensions.list(), sites: sites(), maxSites: sides.MOST, leagues: leagues(), allLeagues: scores.LEAGUES.map(({ id, name }) => ({ id, name })), sidebarSide: sidebarSide(),
+  settings?.webContents.send('draw', { home: home(), start: state.start === 'home' ? 'home' : 'last', theme: themeOf(state.theme)?.id || 'site', themes: THEMES, icon: appicon.idOf(state.icon), icons: appicon.list(), ...toolbarChoices(), screens: last?.panes.length || 1, maxPinned: MAX_PINNED, marks: drawnMarks(), extensions: extensions.list(), sites: sites(), maxSites: sides.MOST, leagues: leagues(), allLeagues: scores.LEAGUES.map(({ id, name }) => ({ id, name })), sidebarSide: sidebarSide(),
     width: last ? last.win.getContentSize()[0] : 700, site: siteColor(last), canAdd: bookmarks().length < MAX_BOOKMARKS, update: update.now }); // for the preview
 }
 function openSettings() {
@@ -724,10 +883,10 @@ ipcMain.handle('apply-settings', (e, v) => {
     bookmarks: bookmarks().map((b) => Object.assign(b, { pinned: !!v.pinnedMarks?.includes(b.url) })) });
   appicon.use(state.icon, BrowserWindow.getAllWindows());
   // A hidden side is closed, not just out of sight.
-  for (const s of shells) for (const id of Object.keys(s.sides)) if (isHidden(id) || !siteOf(id)) {
-    if (s.side === id) show(s, 'browser');
-    const view = s.sides[id];
-    delete s.sides[id];
+  for (const s of shells) for (const p of s.panes) for (const id of Object.keys(p.sides)) if (isHidden(id) || !siteOf(id)) {
+    show(s, p.side === id ? 'browser' : p.side, p);
+    const view = p.sides[id];
+    delete p.sides[id];
     s.win.contentView.removeChildView(view);
     view.webContents.close();
   }
@@ -736,6 +895,7 @@ ipcMain.handle('apply-settings', (e, v) => {
   keepScores();
   listenForMessages().catch(console.error);
   for (const s of shells) s.paint();
+  buildMenu(); // it names the sites
   return url;
 });
 // The address of a site someone wants in the switch, or null.
@@ -774,6 +934,15 @@ const COMMANDS = {
   toolbar: ['Show or Hide Toolbar', 'Shift+Cmd+B', foldToolbar],
   close: ['Close Window', 'Cmd+W', (t) => t.win.close()],
 };
+// Screens and the switch go by number: Cmd+1 to 4, and Option+Cmd (on Windows, Alt) + 1 to 9.
+const SITE_KEYS = MAC ? 'Alt+Cmd+' : 'Alt+';
+const switchable = () => sites().filter((s) => !isHidden(s.id)).slice(0, 9);
+function byNumber(shell, n, isSite) {
+  const it = isSite ? switchable()[n - 1]?.id : shell?.panes.length > 1 && shell.panes[n - 1];
+  if (!shell || !it) return false;
+  if (isSite) show(shell, it); else select(shell, it);
+  return true;
+}
 const allowed = (id, t) => t.win !== settings || ['close', 'settings', 'toolbar'].includes(id);
 // The window is a panel, which can take keys while another app owns the menu
 // bar, so shortcuts are read here as well as from the menu.
@@ -783,7 +952,10 @@ function wireKeys(wc, win) {
     const page = !MAC && i.alt && !i.control && !i.shift && front(shellOf(win))?.webContents;
     if (page && i.key === 'ArrowLeft') { e.preventDefault(); return page.navigationHistory.goBack(); }
     if (page && i.key === 'ArrowRight') { e.preventDefault(); return page.navigationHistory.goForward(); }
+    const digit = /^Digit([1-9])$/.exec(i.code)?.[1], isSite = i.alt && (MAC ? i.meta : !i.control);
+    if (digit && isSite && !i.shift && (!MAC || !i.control)) { if (byNumber(shellOf(win), digit, true)) e.preventDefault(); return; }
     if (MAC ? !i.meta || i.control : !i.control || i.meta) return;
+    if (digit && !i.alt && !i.shift) { if (byNumber(shellOf(win), digit, false)) e.preventDefault(); return; }
     const key = i.shift ? (i.alt ? '' : 'Shift+Cmd+' + i.code.replace('Key', '')) : i.alt ? (i.code === 'KeyI' ? 'Alt+Cmd+I' : '') : 'Cmd+' + i.key.toUpperCase();
     if (key === 'Cmd+N') { e.preventDefault(); return void openWindow(home()); }
     const id = Object.keys(COMMANDS).find((c) => COMMANDS[c][1] === key);
@@ -799,6 +971,7 @@ function buildMenu() {
     const [label, accelerator, run] = COMMANDS[id];
     return { label, accelerator: accelerator.replace('Cmd', 'CmdOrCtrl'), click: () => { const t = target(); if (t && allowed(id, t)) run(t); } };
   };
+  const numbered = (label, keys, n, isSite) => ({ label, accelerator: keys.replace('Cmd', 'CmdOrCtrl'), click: () => byNumber(target()?.shell, n, isSite) });
   const sep = { type: 'separator' };
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: 'Perch', submenu: [{ role: 'about' }, sep, item('settings'), sep,
@@ -810,6 +983,8 @@ function buildMenu() {
     { role: 'editMenu' },
     { label: 'View', submenu: [item('back'), item('forward'), item('home'), item('reload'), sep, item('find'), sep,
       item('toolbar'), sep,
+      ...switchable().map((s, i) => numbered('Show ' + s.name, SITE_KEYS + (i + 1), i + 1, true)), sep,
+      ...[1, 2, 3, 4].map((n) => numbered('Select Screen ' + n, 'Cmd+' + n, n, false)), sep,
       item('zoomIn'), item('zoomOut'), item('zoomReset'), sep, item('tools')] },
   ]));
 }
@@ -818,6 +993,8 @@ function buildMenu() {
 
 function wirePage(wc, win) {
   wireKeys(wc, win);
+  // A press inside a screen selects it. Not its focus, which a page can take by itself.
+  wc.on('before-mouse-event', (_e, m) => { const pane = m.type === 'mouseDown' && paneOf(wc); if (pane) select(pane.shell, pane); });
   wc.setWindowOpenHandler(({ url, disposition }) => {
     if (popupsBlocked() && !popups.isSignIn(url)) {
       popups.follow(wc, url);
@@ -833,7 +1010,7 @@ function wirePage(wc, win) {
     }
     return { action: 'deny' };
   });
-  wc.on('will-navigate', (d) => { if ((!shellOf(win) || wc === shellOf(win).page.webContents) && popupsBlocked() && popups.isHijack(wc, d)) d.preventDefault(); });
+  wc.on('will-navigate', (d) => { if ((!shellOf(win) || isPage(shellOf(win), wc)) && popupsBlocked() && popups.isHijack(wc, d)) d.preventDefault(); });
   wc.on('did-create-window', (child) => { float(child); wirePage(child.webContents, child); });
   wc.on('did-fail-load', (_e, code, why, url, isMain) => {
     if (isMain && code !== -3) wc.loadFile(file('error.html'), { query: { url, why } }).catch(() => {});
@@ -888,7 +1065,7 @@ function wirePermissions(ses) {
     const origin = originOf(d.securityOrigin || d.requestingUrl || wc.getURL());
     const key = keyOf(permission, origin, d);
     if (!answers.has(key)) {
-      const win = [...shells].find((s) => s.page.webContents === wc)?.win || BrowserWindow.fromWebContents(wc);
+      const win = paneOf(wc)?.shell.win || BrowserWindow.fromWebContents(wc);
       const options = {
         message: `Allow ${origin} to ${ASK[permission]}?`, detail: d.externalURL || '',
         buttons: ['Allow', 'Block'], defaultId: 1, cancelId: 1,
@@ -936,7 +1113,6 @@ app.whenReady().then(async () => {
     if (url && Date.now() - popupUsed < 1500) shell.page.webContents.loadURL(url).catch(() => {});
     return shell;
   };
-  const shellWith = (wc) => [...shells].find((s) => s.page.webContents === wc);
   await Promise.all([adblock.start(state.blockAds !== false), extensions.start({
     // Perch has no tabs, so an extension's new tab is a new window. While those
     // are blocked it uses this window if asked for from the extension's own
@@ -945,10 +1121,18 @@ app.whenReady().then(async () => {
     selectTab: (wc) => {
       const shell = !telling && [...shells].find((s) => pagesOf(s).includes(wc));
       if (!shell) return;
-      show(shell, Object.keys(shell.sides).find((id) => shell.sides[id].webContents === wc) || 'browser');
+      const pane = paneOf(wc);
+      select(shell, pane);
+      show(shell, Object.keys(pane.sides).find((id) => pane.sides[id].webContents === wc) || 'browser');
       shell.win.show();
     },
-    removeTab: (wc) => shellWith(wc)?.win.close(),
+    removeTab: (wc) => {
+      const pane = paneOf(wc);
+      if (!pane || pane.page.webContents !== wc) return;
+      if (pane.shell.panes.length === 1) return pane.shell.win.close();
+      closePane(pane);
+      settle(pane.shell);
+    },
     createWindow: async (d) => extensionPage([d.url].flat()[0]).win,
     removeWindow: (win) => { if (!win.isDestroyed() && shellOf(win)) win.close(); },
   }, async (name, detail, icon) => {

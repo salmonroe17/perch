@@ -1,8 +1,9 @@
 # Perch
 
 A Mac and Windows app: a browser window that floats above everything, including
-full-screen apps, with Messenger, YouTube and added sites beside it. No tabs, one toolbar. Mainly for
-watching basketball. Built on Electron; shares nothing with Google Chrome.
+full-screen apps, with Messenger, YouTube and added sites beside it, on one to
+four screens. No tabs, one toolbar. Mainly for watching basketball. Built on
+Electron; shares nothing with Google Chrome.
 
 ## Where things live
 
@@ -12,7 +13,7 @@ watching basketball. Built on Electron; shares nothing with Google Chrome.
 - `app/fit.js` decides which buttons fit. The toolbar and the preview in Settings share it.
 - `app/defaults.json` home page, bookmarks, extensions and sites (Twitch) a new copy starts
   with. Read only on the very first launch.
-- `dev/` tests, the test extension and the icon script, not shipped.
+- `dev/` tests, the test extension, the icon script and the README's comic, not shipped.
   `mute-others.swift` and `MuteOthers.cs` are the helpers behind `app/mute.js`.
 - `~/Library/Caches/perch-build` dependencies and build output. Safe to delete.
 - `~/Applications/Perch.app` the installed app; its sign-ins, extensions and
@@ -22,7 +23,7 @@ watching basketball. Built on Electron; shares nothing with Google Chrome.
 
 `./build.sh run` from source, `./build.sh test /some/folder` for tests and
 screenshots (`--web` adds Wikipedia), `./build.sh` to build and install. Tests use
-a throwaway profile and show windows; leave the mouse alone and open nothing
+a throwaway profile and show windows (`dev/screens.mjs` alone checks the screens in 25 seconds); leave the mouse alone and open nothing
 else, as losing focus closes dropdowns. They need
 `playwright-core` in the npx cache, or `PLAYWRIGHT_CORE`.
 
@@ -57,8 +58,11 @@ that YouTube still plays, live and not.
 - Electron 45 loads extensions' block lists (declarativeNetRequest) but never
   applies them, so uBlock Origin Lite can't block requests. Ours does.
 - Pages cover anything the toolbar draws below itself, so tooltips are windows.
-- `shell.page` is the web page, `front(shell)` whichever of it,
-  Messenger and YouTube shows. Those two, and any site a person adds, are described in `sides.js`.
+- A window (`shell`) has one to four screens (`panes`). `shell.page` is the selected
+  screen's web page, `front(shell)` whichever of it, Messenger and YouTube shows;
+  code that answers a page's events must use its own pane, not the selected one.
+  A press selects a screen, never focus: pages can take that by themselves.
+- Messenger, YouTube and added sites are described in `sides.js`.
 - No Widevine: copy-protected streams don't play (checked December 2026).
 - The ad lists skip localhost; test hiding on another host name.
 - Icons are Phosphor. Every view is a process (about 70 MB); make few.

@@ -25,19 +25,20 @@ menu.addEventListener('keydown', (e) => {
   if (!by) return;
   e.preventDefault();
   const rows = [...menu.children].filter((b) => !b.disabled);
+  if (by < 0 && !q.hidden && document.activeElement === rows[0]) return q.focus();
   rows[(rows.indexOf(document.activeElement) + by + rows.length) % rows.length].focus();
 });
 perch.onOpen((d) => {
   mode = d.mode;
   menu.hidden = mode !== 'menu';
-  q.hidden = !menu.hidden;
+  q.hidden = mode === 'menu' && d.field == null; // a screen's dropdown has its address on top
   if (mode === 'menu') {
     const at = d.refresh ? [...menu.children].indexOf(document.activeElement) : 0;
     menu.replaceChildren(...d.items.map(row));
-    menu.children[Math.max(0, at)]?.focus({ focusVisible: d.refresh });
-    return;
+    if (q.hidden) return menu.children[Math.max(0, at)]?.focus({ focusVisible: d.refresh });
+    if (d.refresh) return at < 0 ? undefined : menu.children[at]?.focus({ focusVisible: true });
   }
-  q.value = d.value;
+  q.value = mode === 'menu' ? d.field : d.value;
   q.placeholder = mode === 'find' ? 'Find on this page' : 'Search Google or type a URL';
   q.setAttribute('aria-label', q.placeholder);
   q.focus();
@@ -46,6 +47,7 @@ perch.onOpen((d) => {
 q.addEventListener('input', () => { if (mode === 'find') perch.find(q.value, true, true); });
 q.addEventListener('keydown', (e) => {
   if (e.isComposing) return;
+  if (e.key === 'ArrowDown' && mode === 'menu') { e.preventDefault(); menu.querySelector(':enabled')?.focus(); }
   if (e.key === 'Escape') perch.close();
   if (e.key === 'Enter') mode === 'find' ? perch.find(q.value, !e.shiftKey, false) : perch.go(q.value);
 });

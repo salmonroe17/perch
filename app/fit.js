@@ -2,10 +2,10 @@
 // settings both use this, so they always agree.
 // Beside another site, only the buttons that mean something there are shown.
 // Bookmarks and extensions always are.
-const BESIDE_MESSENGER = ['reload', 'pin', 'sidebar', 'mute'], BESIDE = [...BESIDE_MESSENGER, 'ads', 'chat'];
+const BESIDE_MESSENGER = ['screens', 'reload', 'pin', 'sidebar', 'mute'], BESIDE = [...BESIDE_MESSENGER, 'ads', 'chat'];
 // The buttons a person can move into the dropdown.
-const ACTIONS = ['reload', 'home', 'pin', 'sidebar', 'mute', 'ads', 'popups', 'chat', 'history', 'incognito'];
-const FIRST_ROW = ['reload', 'home']; // with two rows, the rest are on the second
+const ACTIONS = ['screens', 'reload', 'home', 'pin', 'sidebar', 'mute', 'ads', 'popups', 'chat', 'history', 'incognito'];
+const FIRST_ROW = ['screens', 'reload', 'home']; // with two rows, the rest are on the second
 const actionsHere = (d) => (d.side === 'browser' ? ACTIONS : d.side === 'messenger' ? BESIDE_MESSENGER : BESIDE).filter((id) => !d.hidden.includes(id));
 const canAdd = (d) => d.canAdd && d.side === 'browser' && !d.hidden.includes('add');
 // Each extension is on the bar, in the dropdown or hidden, like any button.
@@ -24,8 +24,8 @@ function fit(d, width) {
   const places = { back: d.side !== 'messenger' && shows('back'), forward: d.side !== 'messenger' && shows('forward'), url: d.side === 'browser' && shows('url'), settings: shows('settings'), update: !!d.update.version && shows('update') }; // only there when there is one
   const add = () => canAdd(d) && !moreMarks();
   const line = () => marks.length > 0 || moreMarks() || add();
-  // Each button takes 32, the line 13, the address field 64, each side 28.
-  const start = () => (sides.length ? 34 + 28 * sides.length : 0) + 64 * places.url + 32 * (places.back + places.forward + first.length);
+  // Each button takes 32, the line 13, the address field 64, each side and each screen 28.
+  const start = () => (d.screens > 1 ? 6 + 28 * d.screens : 0) + (sides.length ? 34 + 28 * sides.length : 0) + 64 * places.url + 32 * (places.back + places.forward + first.length);
   const rest = (most = 3) => 13 * line() + 32 * (places.settings + places.update + acts.length + marks.length + more() + moreMarks() + add() + Math.min(extensions, most));
   // Sites go last, and the one on show stays.
   const tuck = () => { const i = sides.findLastIndex((id) => id !== d.side); return i >= 0 && !!sides.splice(i, 1); };
