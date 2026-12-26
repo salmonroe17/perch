@@ -414,9 +414,24 @@ try {
   const filled = await main(({ win, page }) => { const [w, h] = win.getContentSize(), b = page.getBounds(); return { w, h, page: [b.width, b.y + b.height] }; });
   assert.ok(filled.page[0] === filled.w && filled.h - filled.page[1] <= (WIN ? 2 : 0) && filled.page[1] <= filled.h, JSON.stringify(filled));
   assert.ok(filled.w > before.width && filled.h > before.height, JSON.stringify([filled, before]));
+  const id = await main(({ win }) => win.getMediaSourceId().split(':')[1]);
+  const layer = () => Number(new RegExp(`^id=${id} .*layer=(\\d+)`, 'm').exec(execFileSync('swift', [path.join(root, 'dev/windows.swift'), String(app.process().pid)], { encoding: 'utf8' }))?.[1]);
+  if (!WIN) { // the pointer on the toolbar lifts Perch over the Mac's menu bar, and only then
+    const point = (y) => main(({ win }, y) => { win.webContents.sendInputEvent({ type: 'mouseMove', x: 300, y }); }, y);
+    await point(5);
+    await wait(300);
+    assert.equal(layer(), 26);
+    await shot('full-screen.png');
+    await main(({ win }) => win.webContents.sendInputEvent({ type: 'mouseLeave', x: 300, y: 400 }));
+    await wait(300);
+    assert.equal(layer(), 3);
+    await point(5); // so that leaving full screen has to lower it
+    await wait(200);
+  }
   await bar("document.getElementById('fill').click()");
   await until(async () => JSON.stringify(await main(({ win }) => win.getBounds())) === JSON.stringify(before), 'back to its size');
   assert.equal(await main(({ win }) => win.isAlwaysOnTop()), true);
+  if (!WIN) assert.equal(layer(), 3);
   await bar("document.getElementById('minimize').click()");
   await until(() => main(({ win }) => win.isMinimized()), 'minimized');
   await app.evaluate(({ app }) => app.emit('activate'));

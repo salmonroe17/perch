@@ -75,7 +75,7 @@ function fill(shell) {
   if (MAC) win.setSimpleFullScreen(on);
   else if (on) win.maximize();
   else win.unmaximize();
-  if (!on) float(win);
+  if (!on) { shell.risen = false; float(win); if (shell.tip) float(shell.tip); }
   shell.layout();
   shell.draw();
 }
@@ -106,6 +106,21 @@ function float(win) {
   // Above every normal window, but below dialogs and macOS permission prompts.
   win.setAlwaysOnTop(onTop(), 'floating');
   if (MAC) win.setVisibleOnAllWorkspaces(onTop(), { visibleOnFullScreen: true, skipTransformProcessType: true });
+}
+
+// In full screen the menu bar of whichever app is active drops over the toolbar
+// when the pointer nears the top. Perch rises above it while the pointer is on
+// the toolbar, and only then, so that dialogs are never left behind it.
+function rise(shell, on) {
+  if (!MAC || shell.win.isDestroyed()) return;
+  on = !!on && isFilled(shell.win);
+  if (on === !!shell.risen) return;
+  shell.risen = on;
+  for (const w of [shell.win, shell.tip]) {
+    if (!w || w.isDestroyed()) continue;
+    if (on) w.setAlwaysOnTop(true, 'status', 1); // the menu bar's own icons are at 'status'
+    else float(w);
+  }
 }
 
 // Perch's own pages hold its controls, so nothing may ever replace them.
@@ -598,6 +613,7 @@ strip('update', () => update.download(drawAll));
 strip('scores-refresh', (_shell, id) => scores.load(id, drawAll));
 strip('minimize', (shell) => shell.win.minimize());
 strip('fill', fill);
+strip('over', rise);
 strip('side', show);
 strip('incognito', switchIncognito);
 strip('settings', () => openSettings());
@@ -616,6 +632,7 @@ strip('tip', (shell, tip) => {
     shell.tip.setIgnoreMouseEvents(true);
     shell.tip.setContentView(new ImageView());
     float(shell.tip);
+    if (shell.risen) shell.tip.setAlwaysOnTop(true, 'status', 1);
   }
   const b = shell.win.getBounds();
   const x = Math.round(Math.max(6, Math.min(tip.center - tip.width / 2, b.width - tip.width - 6)));

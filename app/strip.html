@@ -13,6 +13,7 @@
   button:focus-visible { outline: 2px solid currentColor; }
   svg { width: 16px; height: 16px; fill: currentColor; flex: none; }
   #fold { width: 32px; height: 16px; margin-left: auto; }
+  body.filled #drag, body.filled #bar { -webkit-app-region: no-drag; } /* nowhere to drag it, and a dragging area hides the pointer from the page */
   #lights { display: flex; gap: 8px; -webkit-app-region: no-drag; }
   #lights button { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 .5px #0003; }
   #close { background: #ff5f57; } #minimize { background: #febc2e; } #fill { background: #28c840; }

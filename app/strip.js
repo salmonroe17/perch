@@ -112,6 +112,8 @@ function draw(d) {
   $('lights').hidden = !d.windowButtons;
   $('drag').style.height = d.strip + 'px';
   $('bar').classList.toggle('two', d.twoRows);
+  document.body.classList.toggle('filled', d.filled);
+  if (!d.filled) over = false;
   icon($('fill'), d.filled ? 'arrows-in-simple-bold' : 'arrows-out-simple-bold');
   label($('fill'), d.filled ? 'Leave full screen' : 'Full screen');
   icon($('ads'), d.ads ? 'shield-check-fill' : 'shield-slash');
@@ -179,6 +181,15 @@ function drawUpdate({ version, state, done, seen }) {
   $('update').style.backgroundImage = state === 'busy' ? `linear-gradient(90deg, color-mix(in srgb, currentColor 35%, transparent) ${done}%, transparent ${done}%)` : '';
 }
 $('fold').onclick = () => perch.send('fold');
+// Whether the pointer is on the toolbar, which in full screen keeps the Mac's menu bar off it.
+let over = false;
+function setOver(on) {
+  if (on === over || (on && !drawn?.filled)) return;
+  over = on;
+  perch.send('over', on);
+}
+document.addEventListener('mousemove', (e) => setOver(!!e.target.closest?.('#drag, #bar')));
+document.documentElement.addEventListener('mouseleave', () => setOver(false));
 for (const id of ['close', 'minimize', 'fill']) $(id).onclick = () => perch.send(id);
 $('ads').onclick = () => perch.send('ads');
 $('sidebar').onclick = () => perch.send('sidebar');

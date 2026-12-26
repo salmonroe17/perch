@@ -8,7 +8,7 @@ contextBridge.exposeInMainWorld('perch', {
   onMenuClosed: (fn) => ipcRenderer.on('menu-closed', () => fn()),
   send: (name, value) => {
     if (['fold', 'ads', 'add', 'visit', 'mark-menu', 'dot-menu', 'back', 'forward', 'reload', 'type', 'leave',
-      'home', 'menu', 'incognito', 'side', 'sidebar', 'scores-open', 'scores-refresh', 'close', 'minimize', 'fill', 'tip', 'pin', 'mute', 'popups', 'chat', 'update', 'settings'].includes(name)) {
+      'home', 'menu', 'incognito', 'side', 'sidebar', 'scores-open', 'scores-refresh', 'close', 'minimize', 'fill', 'over', 'tip', 'pin', 'mute', 'popups', 'chat', 'update', 'settings'].includes(name)) {
       ipcRenderer.send(name, value);
     }
   },

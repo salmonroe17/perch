@@ -44,7 +44,8 @@ that YouTube still plays, live and not.
 ## Things to know
 
 - The window is a `panel` at level `floating`: above full-screen apps, below
-  dialogs. It can have the keyboard while another app owns the menu bar, so
+  dialogs. In full screen `rise` lifts it over the menu bar while the pointer is
+  on the toolbar. It can have the keyboard while another app owns the menu bar, so
   shortcuts are handled in `before-input-event` as well as the menu.
 - Electron grants pages every permission by default; keep `wirePermissions`.
 - Programs can't run from inside the packaged app's archive. Check anything that
