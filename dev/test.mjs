@@ -56,8 +56,10 @@ const server = http.createServer((q, r) => {
   // A chat service with no telling name, and a box called a player, as on StreamCorner.
   if (q.url === '/heading') return r.end('<title>Free sports, NBA League Pass and more</title><body style="background:#eee"><script>setTimeout(() => { document.body.innerHTML = "<h1>San Antonio Spurs vs New York Knicks</h1>"; }, 600)</script>');
   if (q.url === '/named') return r.end('<body style="margin:0"><div style="display:flex"><iframe id=f src="/embed" allowfullscreen width=300 height=169></iframe><section id=player-chat style="width:150px">Live<iframe id=player-chat-content allowfullscreen src="/chat-room" width=150></iframe></section></div><div id=plain><iframe id=odd src="http://site.example:' + server.address().port + '/talk" width=300 height=150></iframe></div>');
+  if (q.url === '/to-sign-in') return r.writeHead(302, { location: base.replace('127.0.0.1', 'accounts.example') + '/agent' }).end();
+  if (q.url === '/agent') return r.end(`<script>window.seen = [${JSON.stringify(q.headers['user-agent'])}, navigator.userAgent]</script>`);
   if (q.url === '/talk') return r.end('<script>setTimeout(() => { document.body.innerHTML = "<input placeholder=\'Type here to send a message\'>"; }, 900)</script>');
-  if (q.url === '/messages/') return r.end('<title>Messenger</title><style>:root{--header-height:56px}</style><div role=banner>Facebook</div><h1 id=talk>Chats</h1><a id=out target=_blank href="/l.php?u=' + encodeURIComponent(base + '/from-messenger') + '">link</a><a id=feed href="/somebody">person</a>');
+  if (q.url === '/messages/') return r.end('<title>Messenger</title><style>:root{--header-height:56px}</style><div role=banner>Facebook</div><h1 id=talk>Chats</h1><div id=themed style="position:absolute;visibility:hidden;--header-height:56px;height:calc(100vh - var(--header-height))"></div><a id=out target=_blank href="/l.php?u=' + encodeURIComponent(base + '/from-messenger') + '">link</a><a id=feed href="/somebody">person</a>');
   if (q.url.startsWith('/tube')) return r.end('<title>Tube</title><video id=v width=200 height=100></video><div id=live-chat>chat</div><a id=in href="/tube2">video</a><a id=away target=_blank href="/redirect?q=' + encodeURIComponent(base + '/from-tube') + '">site</a>');
   if (q.url === '/updates/latest') return r.end(JSON.stringify({ tag_name: 'v' + version, assets: [{ name: 'Perch-Mac.zip' }, { name: 'Perch-Windows.zip' }] }));
   if (q.url.startsWith('/updates/v9.10.0/Perch-')) {
@@ -91,7 +93,7 @@ await new Promise((r) => server.on('listening', r));
 const base = `http://127.0.0.1:${server.address().port}`;
 fs.writeFileSync(path.join(data, 'window.json'), JSON.stringify({ url: base + '/start', groupMarks: false, sites: [{ id: 'messenger' }, { id: 'odd', url: 'https://site.example' }, { id: 'site-x', url: 'file:///etc/hosts' }], bounds: { x: 200, y: 200, width: 520, height: 420 } })); // sites that make no sense are left out
 
-const launch = () => _electron.launch({ executablePath: require(path.join(root, 'node_modules/electron')), args: [root, '--host-resolver-rules=MAP site.example 127.0.0.1, MAP tube.example 127.0.0.1'], env: { ...process.env, PERCH_DATA: data, PERCH_MESSENGER: base + '/messages/', PERCH_SCORES: base + '/scores/', PERCH_UPDATES: base + '/updates', PERCH_YOUTUBE: base.replace('127.0.0.1', 'tube.example') + '/tube' } });
+const launch = () => _electron.launch({ executablePath: require(path.join(root, 'node_modules/electron')), args: [root, '--host-resolver-rules=MAP site.example 127.0.0.1, MAP tube.example 127.0.0.1, MAP accounts.example 127.0.0.1'], env: { ...process.env, PERCH_DATA: data, PERCH_SIGNIN: 'accounts.example', PERCH_MESSENGER: base + '/messages/', PERCH_SCORES: base + '/scores/', PERCH_UPDATES: base + '/updates', PERCH_YOUTUBE: base.replace('127.0.0.1', 'tube.example') + '/tube' } });
 let app = await launch();
 // Runs fn with { wc: page contents, box, win } in the app's main process.
 const main = (fn, arg) => app.evaluate(({ BrowserWindow, webContents, app, globalShortcut }, [src, arg]) => {
@@ -119,6 +121,19 @@ try {
   const agent = await js('navigator.userAgent');
   assert.ok(/Chrome\//.test(agent) && !/Electron|perch/i.test(agent));
   ok('looks like Chrome to sites');
+  const names = await main(async ({ BrowserWindow }, [to, from]) => {
+    const w = new BrowserWindow({ show: false });
+    await w.loadURL(to); // sent there by another site, as YouTube does
+    const there = await w.webContents.executeJavaScript('window.seen');
+    await w.loadURL(from);
+    const back = await w.webContents.executeJavaScript('window.seen');
+    w.destroy();
+    return { there, back };
+  }, [base + '/to-sign-in', base + '/agent']);
+  assert.ok(/ Chrome\/\S+ Safari\/\S+ Perch\/\d+\.\d+\.\d+$/.test(names.there[0]), names.there[0]);
+  assert.equal(names.there[1], names.there[0]);
+  assert.deepEqual(names.back, [agent, agent]);
+  ok("gives its own name on Google's sign-in page, and only there");
   assert.equal(await js('typeof perch + typeof require'), 'undefinedundefined');
   ok('pages cannot reach the app');
 
@@ -446,6 +461,7 @@ try {
   assert.notEqual(marksThere, '0,false');
   await bar("document.getElementById('messenger').click()");
   await until(() => inMessenger("document.getElementById('talk')?.offsetWidth > 0 && !document.querySelector('[role=banner]').offsetWidth"), 'Messenger without the Facebook bar');
+  await until(() => inMessenger("document.getElementById('themed').offsetHeight === innerHeight"), 'a themed chat filling the page');
   await wait(300);
   assert.equal((await shown()).replace('more-marks,', ''), 'reload,pin,mute,sidebar,settings');
   assert.equal(await marksShown(), marksThere); // the same bookmarks on every side

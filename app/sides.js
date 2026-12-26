@@ -13,7 +13,8 @@ const isFacebook = (u) => u.origin === new URL(MESSENGER).origin || (u.protocol 
 const isChat = (u) => isFacebook(u) && /^\/messages(\/|$)/.test(u.pathname);
 const messenger = {
   home: MESSENGER,
-  css: ':root { --header-height: 0px !important; } [role=banner] { display: none !important; }',
+  // On everything, as a chat with a dark theme sets the bar's height again inside itself.
+  css: '* { --header-height: 0px !important; } [role=banner] { display: none !important; }',
   belongs: (u) => isFacebook(u) && (u.pathname === '/' || OURS.test(u.pathname) || /(^|\.)messenger\.com$/.test(u.hostname)),
   styled: isChat,
   // Calls get a window of their own.

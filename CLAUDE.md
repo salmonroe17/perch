@@ -51,6 +51,8 @@ that YouTube still plays, live and not.
 - Programs can't run from inside the packaged app's archive. Check anything that
   starts one in the installed app too. A rebuild may make macOS ask again
   before muting other apps.
+- Google refuses sign-in from browsers that pose as others, so `signin.js` adds
+  Perch's name on accounts.google.com only. It may still refuse apps like this one.
 - Web pages must never get `preload.js`, `strip-` or `settings-preload.js`.
 - Electron 45 loads extensions' block lists (declarativeNetRequest) but never
   applies them, so uBlock Origin Lite can't block requests. Ours does.

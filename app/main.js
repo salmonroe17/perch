@@ -11,6 +11,7 @@ const downloads = require('./downloads');
 const extensions = require('./extensions');
 const history = require('./history');
 const popups = require('./popups');
+const signin = require('./signin');
 const scores = require('./scores');
 const sides = require('./sides');
 const { THEMES, themeOf } = require('./themes');
@@ -174,6 +175,7 @@ function startPrivate() {
     privateSession = session.fromPartition('incognito-' + ++privateCount);
     adblock.join(privateSession);
     wirePermissions(privateSession);
+    signin.join(privateSession);
     downloads.watch(privateSession);
   }
   return privateSession;
@@ -924,6 +926,7 @@ app.whenReady().then(async () => {
   appicon.use(state.icon, []);
   buildMenu();
   wirePermissions(session.defaultSession);
+  signin.join(session.defaultSession);
   downloads.watch(session.defaultSession);
   if (!globalShortcut.register(TOGGLE, toggle)) console.error(`${TOGGLE} is taken by another app`);
   let popupUsed = 0; // when an extension's pop-up was last open
