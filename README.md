@@ -73,7 +73,8 @@ Perch needs that to silence them, and never records anything.
 - If a link or login stops working, turn off the pop-up blocker in the toolbar
   for a moment.
 - The pin button turns floating off, so Perch acts like a normal window.
-- In Settings, anything on the toolbar can be moved to its dropdown or hidden.
+- In Settings, anything on the toolbar can be moved to its dropdown or hidden, and
+  the toolbar can have two rows.
 - Messenger is Facebook's messages page, so you sign in with your Facebook account.
 - You stay signed in to Messenger, YouTube and other sites after closing Perch.
 - Scores come from ESPN and refresh every 20 seconds during games, only while

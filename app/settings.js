@@ -1,7 +1,7 @@
 const $ = (id) => document.getElementById(id);
 const HINT = `New windows open here. ${navigator.platform.startsWith('Win') ? 'Ctrl+Shift' : 'Shift+Cmd'}+H goes home.`;
 // What the toolbar can hold, in its order. The ones marked true can also go in its dropdown.
-const ITEMS = [['messenger', 'Messenger', 'messenger-logo'], ['youtube', 'YouTube', 'youtube-logo'], ['back', 'Back', 'arrow-left'], ['forward', 'Forward', 'arrow-right'],
+const ITEMS = [['messenger', 'Messenger', 'messenger-logo'], ['youtube', 'YouTube', 'youtube-logo'], ['back', 'Back', 'arrow-left'], ['forward', 'Forward', 'arrow-right'], ['reload', 'Refresh', 'arrow-clockwise', true],
   ['home', 'Home', 'house', true], ['url', 'Address', 'globe'], ['pin', 'Float on top', 'push-pin-fill', true], ['sidebar', 'Sidebar', 'sidebar-simple', true], ['mute', 'Mute other apps', 'headphones', true],
   ['ads', 'Ad blocker', 'shield-check', true], ['popups', 'Pop-up blocker', 'prohibit', true], ['chat', 'Hide chat', 'chat-circle', true],
   ['history', 'History', 'clock-counter-clockwise', true], ['incognito', 'Incognito', 'detective', true],
@@ -62,7 +62,9 @@ perch.onDraw((d) => {
   const untouched = !drawn || !changed();
   const wanted = untouched ? null : current().pinnedMarks;
   maxPinned = d.maxPinned;
-  saved = { home: d.home, start: d.start, theme: d.theme, icon: d.icon, unpinned: d.unpinned, hidden: d.hidden, groupActions: d.groupActions, groupMarks: d.groupMarks, windowButtons: d.windowButtons,
+  known = d;
+  wide = d.width;
+  saved = { home: d.home, start: d.start, theme: d.theme, icon: d.icon, unpinned: d.unpinned, hidden: d.hidden, groupActions: d.groupActions, groupMarks: d.groupMarks, windowButtons: d.windowButtons, twoRows: d.twoRows,
     pinnedMarks: d.marks.filter((m) => m.pinned).map((m) => m.url) };
   drawItems(d.extensions);
   saved.hidden = items.map(([id]) => id).filter((id) => d.hidden.includes(id));
@@ -131,7 +133,7 @@ function drawIcons(list) {
 const picked = (name) => document.querySelector(`[name="${name}"]:checked`)?.value;
 const boxes = (list, on) => [...document.querySelectorAll(`#${list} input`)].filter((b) => b.checked === on).map((b) => b.value);
 const current = () => ({ home: $('home').value, start: picked('start'), theme: picked('theme'), icon: picked('icon'), unpinned: placed('menu'), hidden: placed('off'),
-  groupActions: $('group-actions').checked, groupMarks: $('group-marks').checked, windowButtons: $('window-buttons').checked, pinnedMarks: boxes('marks', true) });
+  groupActions: $('group-actions').checked, groupMarks: $('group-marks').checked, windowButtons: $('window-buttons').checked, twoRows: $('two-rows').checked, pinnedMarks: boxes('marks', true) });
 const changed = () => Object.entries(current()).some(([k, v]) => String(v) !== String(saved[k]));
 function fill() {
   $('home').value = saved.home;
@@ -143,6 +145,7 @@ function fill() {
   $('group-actions').checked = saved.groupActions;
   $('group-marks').checked = saved.groupMarks;
   $('window-buttons').checked = saved.windowButtons;
+  $('two-rows').checked = saved.twoRows;
 }
 function update() {
   const grouped = $('group-marks').checked, full = boxes('marks', true).length >= maxPinned;
@@ -150,8 +153,42 @@ function update() {
   for (const b of document.querySelectorAll('#marks input')) b.disabled = grouped || (full && !b.checked);
   $('apply').disabled = !changed();
   $('theme-name').textContent = themes.find((t) => t.id === picked('theme'))?.name || '';
+  drawPreview();
   $('icon-name').textContent = 'App icon: ' + (icons.find((i) => i.id === picked('icon'))?.name || '');
 }
+// Drawn from what is picked now, applied or not.
+let known = null, wide = 700; // the last window's width
+const has = (tag, className, ...inside) => { const el = Object.assign(document.createElement(tag), { className }); el.append(...inside); return el; };
+function glyph(name, image) {
+  if (image) return has('b', '', Object.assign(new Image(), { src: image, alt: '' }));
+  const svg = $('action').content.querySelector('svg').cloneNode(true);
+  svg.querySelector('use').setAttribute('href', '#' + name);
+  return has('b', '', svg);
+}
+function drawPreview() {
+  if (!known) return;
+  const now = current(), theme = themes.find((t) => t.id === now.theme), site = now.theme === 'site';
+  const d = { ...now, side: 'browser', canAdd: known.canAdd, update: known.update, extensions: known.extensions.map((x) => x.id), marks: known.marks.map((m) => ({ ...m, pinned: now.pinnedMarks.includes(m.url) })) };
+  const f = fit(d, wide), on = (yes, ...of) => (yes ? of : []);
+  // In a wide window the spare room is left out, or the icons would be too small to read.
+  let width = wide;
+  while (width > 420 && JSON.stringify(fit(d, width - 20)) === JSON.stringify(f)) width -= 20;
+  const button = (id) => glyph(ITEMS.find((i) => i[0] === id)[2]);
+  const acts = (first) => f.acts.filter((id) => id !== 'sidebar' && FIRST_ROW.includes(id) === first).map(button);
+  const start = [...on(f.sides.length, has('div', 'sides', glyph('globe'), ...f.sides.map(button))), ...['back', 'forward'].filter((id) => f.places[id]).map(button),
+    ...acts(true), has('div', f.places.url ? 'url' : 'gap')];
+  const rest = [...acts(false), ...['sidebar'].filter((id) => f.acts.includes(id)).map(button), /* last of them, as in strip.html */ ...extensionsAt(d, 'bar').map((id) => glyph('puzzle-piece', known.extensions.find((x) => x.id === id).icon)), ...on(f.more, glyph('dots-three')),
+    ...on(f.line, has('div', 'line')), ...f.marks.map((i) => glyph('globe', d.marks[i].icon)), ...on(f.moreMarks, glyph('bookmarks-simple')), ...on(f.add, glyph('plus')),
+    ...on(now.twoRows, has('div', 'gap')), ...['update', 'settings'].filter((id) => f.places[id]).map(button)];
+  const top = has('div', now.windowButtons ? 'top tall' : 'top', ...on(now.windowButtons, ...['#ff5f57', '#febc2e', '#28c840'].map((c) => { const i = has('i', ''); i.style.background = c; return i; })));
+  const sample = $('sample');
+  sample.replaceChildren(top, ...(now.twoRows ? [has('div', '', ...start), has('div', '', ...rest)] : [has('div', '', ...start, ...rest)]));
+  sample.style.cssText = `width: ${width}px; zoom: ${Math.min(1, $('preview').clientWidth / width)}`;
+  $('preview').style.background = site ? known.site.color : theme.css;
+  $('preview').style.color = (site ? known.site.dark : theme.dark) ? '#f2f2f4' : '#1c1c1e';
+}
+addEventListener('resize', drawPreview);
+perch.onWidth((w) => { wide = w; drawPreview(); });
 async function apply() {
   if (!changed()) return;
   const home = await perch.apply(current());

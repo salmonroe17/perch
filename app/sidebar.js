@@ -20,7 +20,7 @@ function gameRow(g, dark) {
 let gamesDrawn = '';
 function drawSidebar(d) {
   $('sidebar-panel').hidden = !d.sidebar;
-  $('sidebar-panel').style.top = d.open ? '52px' : '16px';
+  $('sidebar-panel').style.top = `${d.strip + (d.open ? d.bar : 0)}px`;
   if (!d.sidebar) return;
   const { games, failed, busy } = d.scores;
   $('scores-toggle').setAttribute('aria-expanded', d.scoresOpen);

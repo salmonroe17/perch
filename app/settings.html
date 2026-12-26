@@ -37,6 +37,20 @@
   #icons input, #themes input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
   #themes label:has(:checked) { outline: 2px solid var(--ink); outline-offset: 2px; }
   #themes label:has(:focus-visible) { outline: 2px solid #8a5cf0; outline-offset: 2px; }
+  /* The toolbar as it would be, at the window's own width and scaled to fit. Sizes are strip.html's. */
+  #preview { flex: none; margin: 14px 14px 0; border-radius: 10px; overflow: hidden; box-shadow: 0 0 0 1px var(--line); }
+  #sample > div { display: flex; align-items: center; gap: 4px; padding: 0 8px; height: 32px; }
+  #sample > div:last-child { padding-bottom: 4px; }
+  #sample .top { gap: 8px; padding: 0 14px; height: 16px; }
+  #sample .top i { width: 12px; height: 12px; border-radius: 50%; }
+  #sample .top.tall { height: 28px; }
+  #sample b { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 6px; }
+  #sample img { width: 16px; height: 16px; }
+  #sample .sides { display: flex; border-radius: 8px; margin-right: 2px; background: color-mix(in srgb, currentColor 10%, transparent); }
+  #sample .sides b:first-child { background: color-mix(in srgb, currentColor 24%, transparent); }
+  #sample .url { flex: 1; height: 28px; border-radius: 8px; background: color-mix(in srgb, currentColor 10%, transparent); }
+  #sample .gap { flex: 1; }
+  #sample .line { width: 1px; height: 18px; margin: 0 4px; background: currentColor; opacity: .3; }
   nav { display: flex; gap: 2px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
   nav button { flex: 1 1 auto; height: 30px; padding: 0 8px; font: inherit; color: var(--soft); background: none; border: 0; border-radius: 7px; }
   nav button:hover { background: var(--fill); }
@@ -61,6 +75,7 @@
   #none { margin: 0; color: var(--soft); }
 </style>
 <script src="icons.js"></script>
+<div id="preview" role="img" aria-label="Preview of the toolbar"><div id="sample"></div></div>
 <nav role="tablist" aria-label="Settings">
   <button role="tab" id="tab-general" aria-controls="general">General</button>
   <button role="tab" id="tab-theme" aria-controls="theme">Theme</button>
@@ -80,10 +95,6 @@
     <label><input type="radio" name="start" value="last"> The last page I was on</label>
     <label><input type="radio" name="start" value="home"> My home page</label>
   </section>
-  <section>
-    <h2>Window</h2>
-    <label><input type="checkbox" id="window-buttons"> Show close, minimize and full screen</label>
-  </section>
 </div>
 <div role="tabpanel" id="theme" aria-labelledby="tab-theme" hidden>
   <section>
@@ -96,6 +107,8 @@
   </section>
 </div>
 <div role="tabpanel" id="toolbar" aria-labelledby="tab-toolbar" hidden>
+  <label><input type="checkbox" id="window-buttons"> Show close, minimize and full screen</label>
+  <label><input type="checkbox" id="two-rows"> Use two rows</label>
   <label><input type="checkbox" id="group-actions"> Put all buttons under one icon</label>
   <p class="hint">Buttons that don’t fit move into the dropdown.</p>
   <ul id="actions"></ul>
@@ -115,4 +128,5 @@
 <template id="extension"><li><svg><use href="#puzzle-piece"/></svg><span></span><button class="options" title="Options"><svg><use href="#sliders-horizontal"/></svg></button><button class="remove" title="Remove"><svg><use href="#trash"/></svg></button></li></template>
 <template id="action"><li role="radiogroup"><svg><use/></svg><span></span><div class="places"></div></li></template>
 <template id="row"><li><input type="checkbox"><svg><use href="#globe"/></svg><span></span><button><svg><use href="#trash"/></svg></button></li></template>
+<script src="fit.js"></script>
 <script src="settings.js"></script>

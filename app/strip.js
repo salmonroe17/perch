@@ -19,19 +19,10 @@ function fold(open) {
   } else shutting = setTimeout(() => { bar.hidden = true; }, 220);
   bar.classList.toggle('shut', !open);
 }
-// Beside another site, only the buttons that mean something there are shown.
-// Bookmarks and extensions always are.
-const SIDES = { messenger: ['pin', 'sidebar', 'mute'], youtube: ['pin', 'sidebar', 'mute', 'ads', 'chat'] };
-// The buttons a person can move into the dropdown.
-const ACTIONS = ['home', 'pin', 'sidebar', 'mute', 'ads', 'popups', 'chat', 'history', 'incognito'];
 const NAMES = { home: 'Home', history: 'History' };
 const buttonOf = (id) => [...$('extensions').shadowRoot.querySelectorAll('.action')].find((b) => b.id === id);
 let drawn = null, open = null, shut = { kind: null, at: 0 };
-// Each extension is on the bar, in the dropdown or hidden, like any button.
-function extensionsIn(place) {
-  const d = drawn;
-  return d.extensions.filter((id) => (d.hidden.includes('ext:' + id) ? 'off' : d.groupActions || d.unpinned.includes('ext:' + id) ? 'menu' : 'bar') === place);
-}
+const extensionsIn = (place) => extensionsAt(drawn, place);
 // The library draws every button itself, so the rest are taken out by style. One
 // in the dropdown keeps a place, as its pop-up opens beside it.
 const extensionStyle = new CSSStyleSheet();
@@ -44,7 +35,6 @@ function placeExtensions() {
   $('extensions').classList.toggle('none', !bar && !menu);
   $('extensions').classList.toggle('tucked', !bar && !!menu);
 }
-const actionsHere = (d) => (SIDES[d.side] || ACTIONS).filter((id) => !d.hidden.includes(id));
 function menuItems(kind) {
   if (kind === 'marks') {
     return [...drawn.marks.map((m, i) => ({ id: 'mark:' + i, label: m.title, image: m.icon, icon: 'globe', shown: shownMarks.has(i) })).filter((m) => !m.shown),
@@ -62,33 +52,17 @@ function menuItems(kind) {
   }
   return items;
 }
-// Whatever isn't pinned goes in a dropdown, and so does what doesn't fit.
 let shownMarks = new Set();
-const canAdd = (d) => d.canAdd && d.side === 'browser' && !d.hidden.includes('add');
 function arrange() {
-  const d = drawn;
-  const all = actionsHere(d), aside = d.side !== 'browser';
-  const shows = (id) => !d.hidden.includes(id);
-  const acts = d.groupActions ? [] : all.filter((id) => !d.unpinned.includes(id));
-  const marks = d.groupMarks || !shows('bookmarks') ? [] : d.marks.flatMap((m, i) => (m.pinned ? [i] : []));
-  const more = () => acts.length < all.length || extensionsIn('menu').length > 0;
-  const moreMarks = () => shows('bookmarks') && (marks.length < d.marks.length || (d.groupMarks && canAdd(d)));
-  const others = ['messenger', 'youtube'].filter(shows);
-  const places = { back: d.side !== 'messenger' && shows('back'), forward: d.side !== 'messenger' && shows('forward'), url: !aside && shows('url'), settings: shows('settings'), update: !!d.update.version && shows('update') }; // only there when there is one
-  const add = () => canAdd(d) && !moreMarks();
-  const line = () => marks.length > 0 || moreMarks() || add();
-  // Each button takes 32, the line 13, the address field 64, each side 28.
-  const width = () => 20 + (others.length ? 34 + 28 * others.length : 0) + 64 * places.url + 13 * line()
-    + 32 * (places.back + places.forward + places.settings + places.update + acts.length + marks.length + more() + moreMarks() + add() + Math.min(extensionsIn('bar').length, 3));
-  while (width() > innerWidth && (acts.length || marks.length)) (acts.length ? acts : marks).pop();
+  const { sides, places, acts, marks, more, moreMarks, add, line } = fit(drawn, innerWidth);
   for (const id of ACTIONS) $(id).hidden = !acts.includes(id);
   for (const id in places) $(id).hidden = !places[id];
-  for (const id of ['messenger', 'youtube']) $(id).hidden = !others.includes(id);
-  $('sides').hidden = !others.length;
-  $('more').hidden = !more();
-  $('more-marks').hidden = !moreMarks();
-  $('add').hidden = !add();
-  $('line').hidden = !line();
+  for (const id of ['messenger', 'youtube']) $(id).hidden = !sides.includes(id);
+  $('sides').hidden = !sides.length;
+  $('more').hidden = !more;
+  $('more-marks').hidden = !moreMarks;
+  $('add').hidden = !add;
+  $('line').hidden = !line;
   $('gap').hidden = places.url;
   shownMarks = new Set(marks);
 }
@@ -122,6 +96,8 @@ function draw(d) {
   label($('fold'), d.open ? 'Hide toolbar' : 'Show toolbar');
   $('fold').setAttribute('aria-expanded', d.open);
   $('lights').hidden = !d.windowButtons;
+  $('drag').style.height = d.strip + 'px';
+  $('bar').classList.toggle('two', d.twoRows);
   icon($('fill'), d.filled ? 'arrows-in-simple-bold' : 'arrows-out-simple-bold');
   label($('fill'), d.filled ? 'Leave full screen' : 'Full screen');
   icon($('ads'), d.ads ? 'shield-check-fill' : 'shield-slash');
@@ -156,7 +132,7 @@ function draw(d) {
   label($('popups'), d.popupsBlocked ? 'New tabs and windows are blocked' : 'New tabs and windows are allowed');
   $('popups').setAttribute('aria-pressed', d.popupsBlocked);
   // Sized to the bar, so a gradient isn't stretched down behind the page.
-  document.body.style.background = d.theme ? `${d.theme} 0 0 / 100% 52px no-repeat` : '';
+  document.body.style.background = d.theme ? `${d.theme} 0 0 / 100% ${d.strip + d.bar}px no-repeat` : '';
   $('back').disabled = !d.canBack;
   $('forward').disabled = !d.canForward;
   address = d.address;
@@ -200,6 +176,7 @@ $('add').onclick = () => perch.send('add');
 $('home').onclick = () => perch.send('home');
 $('back').onclick = () => perch.send('back');
 $('forward').onclick = () => perch.send('forward');
+$('reload').onclick = () => perch.send('reload');
 perch.onType(() => { $('url').focus(); $('url').select(); });
 $('url').onfocus = () => $('url').select();
 $('url').onblur = () => { $('url').value = address; };

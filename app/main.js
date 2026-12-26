@@ -21,13 +21,13 @@ const MAC = process.platform === 'darwin';
 const KIND = MAC ? { type: 'panel' } : { autoHideMenuBar: true };
 const home = () => state.home || 'https://www.google.com/';
 const TOGGLE = 'Alt+Shift+Space';
-const STRIP = 16; // height of the bar the window is dragged by
-const TOOLBAR = 36; // extra height when the toolbar is open
+const stripHeight = () => (state.windowButtons === false ? 16 : 28); // the bar the window is dragged by
+const toolbarHeight = () => (state.twoRows ? 72 : 36); // extra height when the toolbar is open
 const SIDEBAR = 220; // width; strip.html uses the same
 const SLIDE = 220; // milliseconds; strip.html uses the same
 const MAX_BOOKMARKS = 40;
 const MAX_PINNED = 3; // bookmarks on the toolbar itself; the rest are in its dropdown
-const ACTIONS = ['home', 'pin', 'sidebar', 'mute', 'ads', 'popups', 'chat', 'history', 'incognito']; // buttons that can move into a dropdown
+const ACTIONS = ['reload', 'home', 'pin', 'sidebar', 'mute', 'ads', 'popups', 'chat', 'history', 'incognito']; // buttons that can move into a dropdown
 const HIDEABLE = ['messenger', 'youtube', 'back', 'forward', 'url', ...ACTIONS, 'bookmarks', 'add', 'update', 'settings'];
 const EXTENSION = /^ext:[a-p]{32}$/; // each extension's button is placed like the others
 const placedIn = (list, known) => (Array.isArray(list) ? [...known.filter((id) => list.includes(id)), ...new Set(list.filter((id) => EXTENSION.test(id)))] : []);
@@ -329,7 +329,7 @@ function openWindow(url, ses = null) {
   // The page slides, and is resized only once, so a playing video stays smooth.
   const layout = (slide) => {
     const [w, h] = win.getContentSize();
-    const top = shell.full ? 0 : STRIP + (state.toolbar !== false ? TOOLBAR : 0);
+    const top = shell.full ? 0 : stripHeight() + (state.toolbar !== false ? toolbarHeight() : 0);
     const wide = w - (state.sidebar && !shell.full ? SIDEBAR : 0); // for the page
     if (slide && top === shell.top && wide === shell.wide) return;
     clearTimeout(settle);
@@ -350,10 +350,9 @@ function openWindow(url, ses = null) {
   };
   const paint = () => {
     const theme = themeOf(state.theme);
-    const color = theme?.color || shell.theme || (nativeTheme.shouldUseDarkColors ? '#202124' : '#ffffff');
+    const { color, dark } = theme || siteColor(shell);
     win.setBackgroundColor(color);
-    const [red, green, blue] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
-    shell.dark = theme ? theme.dark : red * 0.299 + green * 0.587 + blue * 0.114 < 150;
+    shell.dark = dark;
     shell.draw();
   };
   shell.layout = layout;
@@ -361,7 +360,7 @@ function openWindow(url, ses = null) {
   shell.draw = () => {
     if (win.isDestroyed()) return;
     win.webContents.send('draw', {
-      open: state.toolbar !== false, ads: state.blockAds !== false, muted, chatOff: chatOff(shell), onTop: onTop(), filled: isFilled(win), ...toolbarChoices(), theme: themeOf(state.theme)?.css || null, popupsBlocked: popupsBlocked(), tab: front(shell).webContents.id, side: shell.side, unread: unread.size > 0, sidebarOn: !!state.sidebar, sidebar: !!state.sidebar && !shell.full, scoresOpen: state.scoresOpen !== false, scores: scores.now, update: update.now, extensions: seenByExtensions(shell) ? extensions.ids() : [], incognito: !!shell.private, dark: shell.dark,
+      open: state.toolbar !== false, strip: stripHeight(), bar: toolbarHeight(), ads: state.blockAds !== false, muted, chatOff: chatOff(shell), onTop: onTop(), filled: isFilled(win), ...toolbarChoices(), theme: themeOf(state.theme)?.css || null, popupsBlocked: popupsBlocked(), tab: front(shell).webContents.id, side: shell.side, unread: unread.size > 0, sidebarOn: !!state.sidebar, sidebar: !!state.sidebar && !shell.full, scoresOpen: state.scoresOpen !== false, scores: scores.now, update: update.now, extensions: seenByExtensions(shell) ? extensions.ids() : [], incognito: !!shell.private, dark: shell.dark,
       address: addressOf(shell.page.webContents),
       canBack: front(shell).webContents.navigationHistory.canGoBack(), canForward: front(shell).webContents.navigationHistory.canGoForward(),
       marks: drawnMarks(), canAdd: bookmarks().length < MAX_BOOKMARKS,
@@ -372,7 +371,7 @@ function openWindow(url, ses = null) {
   layout();
   paint();
   nativeTheme.on('updated', paint);
-  win.on('resize', () => { layout(); remember(shell); });
+  win.on('resize', () => { layout(); remember(shell); if (last === shell) settings?.webContents.send('width', win.getContentSize()[0]); });
   for (const e of ['maximize', 'unmaximize']) win.on(e, () => {
     layout();
     shell.draw();
@@ -511,7 +510,7 @@ const drawnMarks = () => bookmarks().map((b) => ({ url: b.url, title: b.title, i
 const unpinned = () => placedIn(state.unpinned, ACTIONS);
 const hidden = () => placedIn(state.hidden, HIDEABLE);
 const isHidden = (id) => hidden().includes(id);
-const toolbarChoices = () => ({ unpinned: unpinned(), hidden: hidden(), groupActions: !!state.groupActions, groupMarks: state.groupMarks !== false, windowButtons: state.windowButtons !== false });
+const toolbarChoices = () => ({ unpinned: unpinned(), hidden: hidden(), groupActions: !!state.groupActions, groupMarks: state.groupMarks !== false, windowButtons: state.windowButtons !== false, twoRows: !!state.twoRows });
 const redraw = () => { for (const s of shells) { s.layout(true); s.draw(); } drawSettings(); };
 function change(values) {
   Object.assign(state, values);
@@ -625,6 +624,7 @@ strip('tip', (shell, tip) => {
 strip('home', (shell) => { shell.page.webContents.loadURL(home()).catch(() => {}); });
 strip('back', (shell) => front(shell).webContents.navigationHistory.goBack());
 strip('forward', (shell) => front(shell).webContents.navigationHistory.goForward());
+strip('reload', (shell) => front(shell).webContents.reload());
 strip('leave', (shell) => front(shell).webContents.focus());
 strip('type', (shell, text) => {
   const url = toUrl(String(text));
@@ -669,13 +669,20 @@ strip('mark-menu', (shell, i) => {
 // ---------- settings window ----------
 
 let settings = null;
+// The toolbar's color with no theme picked: the page's own.
+function siteColor(shell) {
+  const color = shell?.theme || (nativeTheme.shouldUseDarkColors ? '#202124' : '#ffffff');
+  const [red, green, blue] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+  return { color, dark: red * 0.299 + green * 0.587 + blue * 0.114 < 150 };
+}
 function drawSettings() {
-  settings?.webContents.send('draw', { home: home(), start: state.start === 'home' ? 'home' : 'last', theme: themeOf(state.theme)?.id || 'site', themes: THEMES, icon: appicon.idOf(state.icon), icons: appicon.list(), ...toolbarChoices(), maxPinned: MAX_PINNED, marks: drawnMarks(), extensions: extensions.list() });
+  settings?.webContents.send('draw', { home: home(), start: state.start === 'home' ? 'home' : 'last', theme: themeOf(state.theme)?.id || 'site', themes: THEMES, icon: appicon.idOf(state.icon), icons: appicon.list(), ...toolbarChoices(), maxPinned: MAX_PINNED, marks: drawnMarks(), extensions: extensions.list(),
+    width: last ? last.win.getContentSize()[0] : 700, site: siteColor(last), canAdd: bookmarks().length < MAX_BOOKMARKS, update: update.now }); // for the preview
 }
 function openSettings() {
   if (settings) return settings.show();
   settings = new BrowserWindow({
-    width: 440, height: 660, minWidth: 360, minHeight: 320, minimizable: false, maximizable: false, fullscreenable: false, show: false,
+    width: 440, height: 720, minWidth: 360, minHeight: 320, minimizable: false, maximizable: false, fullscreenable: false, show: false,
     ...KIND, ...appicon.options(), title: 'Perch Settings', webPreferences: { preload: file('settings-preload.js') },
   });
   float(settings);
@@ -691,7 +698,7 @@ ipcMain.handle('apply-settings', (e, v) => {
   const url = toSite(String(v.home));
   if (!url) return null;
   change({ home: url, start: v.start === 'home' ? 'home' : 'last', theme: themeOf(v.theme)?.id || 'site', icon: appicon.idOf(v.icon),
-    unpinned: placedIn(v.unpinned, ACTIONS), hidden: placedIn(v.hidden, HIDEABLE), groupActions: !!v.groupActions, groupMarks: v.groupMarks !== false, windowButtons: v.windowButtons !== false,
+    unpinned: placedIn(v.unpinned, ACTIONS), hidden: placedIn(v.hidden, HIDEABLE), groupActions: !!v.groupActions, groupMarks: v.groupMarks !== false, windowButtons: v.windowButtons !== false, twoRows: !!v.twoRows,
     bookmarks: bookmarks().map((b) => Object.assign(b, { pinned: !!v.pinnedMarks?.includes(b.url) })) });
   appicon.use(state.icon, BrowserWindow.getAllWindows());
   // A hidden side is closed, not just out of sight.

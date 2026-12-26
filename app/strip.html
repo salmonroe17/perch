@@ -6,14 +6,14 @@
   html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
   body { color: #1c1c1e; font: 12px system-ui; user-select: none; cursor: default; }
   body.dark { color: #f2f2f4; }
-  #drag { height: 16px; display: flex; align-items: center; padding: 0 14px 0 10px; -webkit-app-region: drag; }
+  #drag { height: 16px; display: flex; align-items: center; padding: 0 14px; -webkit-app-region: drag; }
   button { -webkit-app-region: no-drag; font: inherit; color: inherit; background: none; border: 0; padding: 0;
     display: flex; align-items: center; justify-content: center; border-radius: 6px; outline-offset: -2px; }
   button:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
   button:focus-visible { outline: 2px solid currentColor; }
   svg { width: 16px; height: 16px; fill: currentColor; flex: none; }
   #fold { width: 32px; height: 16px; margin-left: auto; }
-  #lights { display: flex; gap: 8px; margin-top: 4px; -webkit-app-region: no-drag; }
+  #lights { display: flex; gap: 8px; -webkit-app-region: no-drag; }
   #lights button { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 .5px #0003; }
   #close { background: #ff5f57; } #minimize { background: #febc2e; } #fill { background: #28c840; }
   #lights button:active { filter: brightness(.8); }
@@ -22,6 +22,10 @@
   #fold svg { width: 12px; height: 12px; }
   #bar { height: 36px; display: flex; align-items: center; gap: 4px; padding: 0 8px 4px; box-sizing: border-box; -webkit-app-region: drag; }
   #bar[hidden] { display: none; }
+  .row { display: contents; }
+  #bar.two { height: 72px; flex-direction: column; align-items: stretch; }
+  #bar.two .row { height: 32px; display: flex; align-items: center; gap: 4px; }
+  #bar.two #settings { margin-left: auto; }
   #bar { transition: opacity 220ms ease-in-out, transform 220ms ease-in-out; }
   #bar.shut { opacity: 0; transform: translateY(-10px); }
   #fold svg { transition: transform 220ms ease-in-out; }
@@ -87,7 +91,7 @@
   <button id="minimize" data-tip="Minimize" aria-label="Minimize"><svg><use href="#minus-bold"/></svg></button>
   <button id="fill"><svg><use/></svg></button>
 </div><button id="fold"><svg><use href="#caret-up"/></svg></button></div>
-<div id="bar" class="shut" hidden>
+<div id="bar" class="shut" hidden><div class="row">
   <div id="sides">
     <button id="browser" data-tip="Browser" aria-label="Browser"><svg><use href="#globe"/></svg></button>
     <button id="messenger" data-tip="Messenger" aria-label="Messenger"><svg><use href="#messenger-logo"/></svg></button>
@@ -95,9 +99,11 @@
   </div>
   <button id="back" data-tip="Back" aria-label="Back"><svg><use href="#arrow-left"/></svg></button>
   <button id="forward" data-tip="Forward" aria-label="Forward"><svg><use href="#arrow-right"/></svg></button>
+  <button id="reload" data-tip="Refresh" aria-label="Refresh"><svg><use href="#arrow-clockwise"/></svg></button>
   <button id="home" data-tip="Home" aria-label="Home"><svg><use href="#house"/></svg></button>
   <input id="url" placeholder="Search or type a URL" aria-label="Address" spellcheck="false" autocomplete="off">
   <div id="gap"></div>
+</div><div class="row">
   <button id="pin"><svg><use href="#push-pin-fill"/></svg></button>
   <button id="mute"><svg><use href="#headphones"/></svg></button>
   <button id="ads"><svg><use/></svg></button>
@@ -114,7 +120,7 @@
   <button id="add" data-tip="Bookmark this page" aria-label="Bookmark this page"><svg><use href="#plus"/></svg></button>
   <button id="update"><svg><use href="#download-simple"/></svg></button>
   <button id="settings" data-tip="Settings" aria-label="Settings"><svg><use href="#gear-six"/></svg></button>
-</div>
+</div></div>
 <aside id="sidebar-panel" aria-label="Sidebar" hidden>
   <section>
     <h2><button id="scores-toggle" aria-controls="scores-body"><svg><use href="#caret-down"/></svg>NBA scores</button>
@@ -122,5 +128,6 @@
     <div id="scores-body"><p id="scores-note" role="status"></p><ul id="games"></ul></div>
   </section>
 </aside>
+<script src="fit.js"></script>
 <script src="strip.js"></script>
 <script src="sidebar.js"></script>

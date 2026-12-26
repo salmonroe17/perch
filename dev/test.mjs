@@ -152,9 +152,12 @@ try {
   await until(async () => (await url()).endsWith('/field'), 'forward button');
   await bar("document.getElementById('back').click()");
   await until(async () => (await url()) === base + '/start', 'back again');
-  ok('toolbar address field, back and forward work');
+  await js('window.stale = true');
+  await bar("document.getElementById('reload').click()");
+  await until(async () => (await url()) === base + '/start' && !(await js('window.stale')), 'refresh button');
+  ok('toolbar address field, back, forward and refresh work');
   await bar("document.getElementById('fold').click()");
-  await until(async () => (await pageTop()) === 16, 'folding');
+  await until(async () => (await pageTop()) === 28, 'folding');
 
   await press('page', 'l', ['meta']);
   await until(() => main(({ box }) => !!box?.getVisible()), 'address box');
@@ -167,7 +170,7 @@ try {
   assert.equal(await main(({ box }) => !!box?.getVisible()), false);
   ok('Cmd+L, type, Enter works with the toolbar folded');
   await bar("document.getElementById('fold').click()");
-  await until(async () => (await pageTop()) === 52, 'unfolding');
+  await until(async () => (await pageTop()) === 64, 'unfolding');
 
   await press('page', '[', ['meta']);
   await until(async () => (await url()) === base + '/start', 'back');
@@ -191,7 +194,7 @@ try {
   await wait(500);
   assert.equal((await main(({ win }) => win.getBounds())).width, 520);
   await js('document.exitFullscreen()');
-  await until(() => main(({ page }) => page.getBounds().y === 52), 'leaving full screen');
+  await until(() => main(({ page }) => page.getBounds().y === 64), 'leaving full screen');
   ok('full-screen content stays inside the window');
 
   const windows = () => main(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
@@ -235,13 +238,13 @@ try {
 
   // Every button fully inside the window, and room to read the address.
   const fits = () => bar("[...document.querySelectorAll('#bar button')].filter((b) => b.offsetWidth).every((b) => b.getBoundingClientRect().right <= innerWidth - 4) && document.getElementById('url').offsetWidth >= 60");
-  const shown = () => bar("[...document.querySelectorAll('#bar > button')].filter((b) => b.offsetWidth).map((b) => b.id).join()");
+  const shown = () => bar("[...document.querySelectorAll('#bar > .row > button')].filter((b) => b.offsetWidth).map((b) => b.id).join()");
   const rows = () => main(async ({ box }) => box?.getVisible() ? box.webContents.executeJavaScript("menu.hidden ? null : [...menu.children].map((b) => b.querySelector('span').textContent + (b.getAttribute('aria-checked') || ''))") : null);
   const choose = (n, type = 'click') => main(({ box }, [n, type]) => box.webContents.executeJavaScript(`menu.children[${n}].dispatchEvent(new MouseEvent('${type}', { bubbles: true })); 0`), [n, type]);
   const drop = async (id, what) => { await wait(450); await bar(`document.getElementById('${id}').click()`); await until(rows, what); await wait(250); };
   const marks = () => bar("[...document.querySelectorAll('#marks button')].map((b) => b.dataset.tip)");
   const goTo = async (p) => { await main(({ wc }, u) => wc.loadURL(u), base + p); await wait(200); };
-  assert.equal(await pageTop(), 52);
+  assert.equal(await pageTop(), 64);
   const kinds = () => bar("[...document.querySelectorAll('#marks button')].map((b) => b.firstChild.tagName.toLowerCase() + b.textContent).join()");
   for (const p of ['/one', '/two-with-a-much-longer-title-than-fits', '/three']) {
     icons = p === '/three'; // the first two have no icon of their own
@@ -272,11 +275,11 @@ try {
   await until(async () => (await marks()).join() === '/one,/three', 'bookmark removed');
   ok('right-click removes a bookmark');
   await bar("document.getElementById('fold').click()");
-  await until(async () => (await pageTop()) === 16, 'toolbar folded');
+  await until(async () => (await pageTop()) === 28, 'toolbar folded');
   await wait(200);
   await shot('toolbar-folded.png');
   await press('page', 'b', ['meta', 'shift']);
-  await until(async () => (await pageTop()) === 52, 'toolbar open');
+  await until(async () => (await pageTop()) === 64, 'toolbar open');
 
   await goTo('/four');
   await bar("document.getElementById('add').click()");
@@ -421,7 +424,7 @@ try {
   await bar("document.getElementById('messenger').click()");
   await until(() => inMessenger("document.getElementById('talk')?.offsetWidth > 0 && !document.querySelector('[role=banner]').offsetWidth"), 'Messenger without the Facebook bar');
   await wait(300);
-  assert.equal((await shown()).replace('more-marks,', ''), 'pin,mute,sidebar,settings');
+  assert.equal((await shown()).replace('more-marks,', ''), 'reload,pin,mute,sidebar,settings');
   assert.equal(await marksShown(), marksThere); // the same bookmarks on every side
   assert.ok(await bar("document.getElementById('settings').getBoundingClientRect().right <= innerWidth - 4"));
   await shot('messenger.png');
@@ -449,7 +452,12 @@ try {
   await bar("document.getElementById('youtube').click()");
   await until(() => inTube("document.getElementById('live-chat')?.offsetWidth > 0"), 'YouTube');
   await wait(300);
-  assert.equal((await shown()).replace('more-marks,', ''), 'back,forward,pin,mute,ads,chat,sidebar,settings');
+  assert.equal((await shown()).replace('more-marks,', ''), 'back,forward,reload,pin,mute,ads,chat,sidebar,settings');
+  await js('window.stale = true');
+  await inTube('window.stale = true');
+  await bar("document.getElementById('reload').click()");
+  await until(() => inTube("!window.stale && document.getElementById('live-chat')?.offsetWidth > 0"), 'refreshing YouTube');
+  assert.equal(await js('window.stale'), true); // the page behind it is left alone
   assert.equal(await marksShown(), marksThere);
   await bar("document.getElementById('chat').click()");
   await until(() => inTube("document.getElementById('live-chat').offsetWidth === 0"), 'chat hidden there');
@@ -586,7 +594,7 @@ try {
   await wait(400);
   const settingsAt = await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((w) => w.getTitle() === 'Perch Settings'); return { id: w.getMediaSourceId().split(':')[1], ...w.getBounds() }; });
   capture(settingsAt, path.join(shots, 'settings.png'));
-  const applyHome = (t) => prefs(`(async () => { const h = document.getElementById('home'); h.value = ${JSON.stringify(t)}; h.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('apply').click(); await new Promise((r) => setTimeout(r, 200)); return document.getElementById('note').textContent + document.getElementById('done').textContent; })()`);
+  const applyHome = (t) => prefs(`(async () => { const h = document.getElementById('home'); h.value = ${JSON.stringify(t)}; h.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('apply').click(); for (let i = 0; i < 60 && !document.getElementById('done').textContent && !document.getElementById('note').classList.contains('bad'); i++) await new Promise((r) => setTimeout(r, 50)); return document.getElementById('note').textContent + document.getElementById('done').textContent; })()`);
   assert.equal(await prefs("document.getElementById('apply').disabled"), true);
   assert.match(await applyHome('not a site'), /isn.t a web address/);
   await prefs("document.querySelector('[value=home]').click(); document.querySelector('[value=tipoff]').click()");
@@ -608,7 +616,7 @@ try {
   await wait(300);
   await shot('grouped.png');
   await drop('more', 'all buttons');
-  assert.equal((await rows()).length, 9);
+  assert.equal((await rows()).length, 10);
   await shot('grouped-menu.png');
   await choose((await rows()).indexOf('History'));
   await until(async () => (await rows())?.at(-1) === 'Clear history', 'history opens from the dropdown');
@@ -618,16 +626,53 @@ try {
   await main(({ win }) => win.setSize(520, 420));
   await wait(200);
   ok('settings choose what stays on the toolbar, or put it all under one icon');
+  // The preview shows what is picked before it is applied, and then the toolbar matches it.
+  const preview = () => prefs("[document.querySelectorAll('#sample > div').length, document.querySelectorAll('#sample b').length, document.querySelectorAll('#sample .top i').length].join()");
+  const real = () => bar("[...document.querySelectorAll('#bar button')].filter((b) => b.offsetWidth).length");
+  await until(async () => (await preview()) === `2,${await real()},3`, 'the preview matches the toolbar');
+  const before2 = await real();
+  await prefs("document.getElementById('two-rows').click()");
+  assert.match(await preview(), /^3,/);
+  assert.equal(await real(), before2); // nothing changes until Apply
+  await prefs("document.getElementById('apply').click()");
+  await until(async () => (await pageTop()) === 100 && (await preview()) === `3,${await real()},3`, 'and with two rows');
+  await prefs("document.getElementById('two-rows').click(); document.getElementById('apply').click()");
+  await until(async () => (await pageTop()) === 64, 'one row');
+  ok('settings show the toolbar as it would be');
+  // Two rows hold more in the same width, down to the narrowest window.
+  const one = (await shown()).split(',').length;
+  await prefs("document.getElementById('two-rows').click(); document.getElementById('apply').click()");
+  await until(async () => (await pageTop()) === 100, 'room for two rows');
+  await wait(300);
+  assert.ok((await shown()).split(',').length > one);
+  assert.equal(await bar("new Set([...document.querySelectorAll('#bar button')].filter((b) => b.offsetWidth).map((b) => Math.round(b.getBoundingClientRect().top))).size"), 2);
+  assert.ok(await fits());
+  await shot('two-rows.png');
+  await main(({ win }) => win.setSize(360, 420));
+  await until(() => bar('innerWidth === 360'), 'narrow');
+  await wait(200);
+  assert.ok(await fits());
+  await shot('two-rows-tiny.png');
+  await main(({ win }) => win.setSize(520, 420));
+  await prefs("document.getElementById('window-buttons').click(); document.getElementById('apply').click()");
+  await until(async () => (await pageTop()) === 88, 'a slim bar without window buttons');
+  await wait(300);
+  await shot('two-rows-no-buttons.png');
+  await prefs("document.getElementById('window-buttons').click(); document.getElementById('two-rows').click(); document.getElementById('apply').click()");
+  await until(async () => (await pageTop()) === 64, 'one row again');
+  ok('the toolbar can have two rows');
   // Every item can be hidden, and a hidden one is in no dropdown either.
   const every = (place) => prefs(`for (const i of document.querySelectorAll('#actions [value=${place}]')) i.click(); document.getElementById('apply').click()`);
   await main(({ win }) => win.setSize(1200, 420));
-  const seen2 = () => bar("[...document.querySelectorAll('#bar > *, #sides > *')].filter((e) => e.offsetWidth && !['gap', 'sides'].includes(e.id)).map((e) => e.id).join()");
+  const seen2 = () => bar("[...document.querySelectorAll('#bar > .row > *, #sides > *')].filter((e) => e.offsetWidth && !['gap', 'sides'].includes(e.id)).map((e) => e.id).join()");
   const everything = await seen2();
   await every('off');
   await until(async () => (await seen2()) === 'browser' || (await seen2()) === '', 'an empty toolbar');
   assert.equal(await app.evaluate(({ webContents }) => webContents.getAllWebContents().filter((w) => /tube\.example|\/messages\/$/.test(w.getURL())).length), 0);
   await every('bar');
   await until(async () => (await seen2()) === everything, 'everything back');
+  const iconAt = () => prefs("[...document.querySelectorAll('#sample b')].find((b) => b.innerHTML.includes('#sidebar-simple')).previousElementSibling.innerHTML.includes('#detective') && document.querySelector('#sample b').getBoundingClientRect().width > 12");
+  assert.equal(await iconAt(), true, 'the preview is in order and readable in a wide window');
   const places = await prefs("[...document.querySelectorAll('[role=tab]')].map((t) => { t.click(); return [t.id, [...document.querySelectorAll('[role=tabpanel]')].filter((p) => p.offsetHeight).length, document.querySelector('main').scrollWidth <= document.querySelector('main').clientWidth].join(); })");
   assert.deepEqual(places, ['general', 'theme', 'toolbar', 'bookmarks', 'extensions'].map((t) => `tab-${t},1,true`));
   for (const t of ['toolbar', 'bookmarks', 'theme', 'general']) {
