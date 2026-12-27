@@ -43,7 +43,10 @@ or by clicking inside it.
 
 ![Four videos playing at once in Perch](docs/images/screens.png)
 
-- You hear one screen at a time: the one you picked, or one you choose to keep the sound on.
+- You hear one screen at a time: the one you picked, or the one you choose with the
+  speaker button beside **Q1** to **Q4**.
+- To close a screen, point at its button and press the X, or press Cmd+W (Ctrl+W on
+  Windows) for the one you picked. Its page comes back when you add a screen again.
 - Press the picked screen's button again for its address and everything else about it.
 - Double-click a screen's button to fill the window with it, and again to go back.
 - Drag one onto another to swap them.
@@ -143,6 +146,7 @@ Perch needs that to silence them, and never records anything.
 - Cmd+1 to Cmd+4 pick a screen. Option+Cmd+1 to 9 pick from the switch: the browser,
   Messenger, YouTube and so on, in its order. On Windows these are Ctrl+1 to 4 and
   Alt+1 to 9.
+- Shift+Cmd+W (Ctrl+Shift+W on Windows) closes the whole window, with all its screens.
 - In Settings, anything on the toolbar can be moved to its dropdown or hidden, and
   the toolbar can have two rows.
 - Settings, then Sites, adds any website beside the ones already there, with the icon

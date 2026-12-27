@@ -252,7 +252,7 @@ function drawPreview() {
   const button = (id) => glyph(ITEMS.find((i) => i[0] === id)?.[2] || now.sites.find((s) => s.id === id).icon);
   const acts = (first) => f.acts.filter((id) => !['sidebar', 'screens'].includes(id) && FIRST_ROW.includes(id) === first).map(button);
   const quads = Array.from({ length: d.screens }, (_, i) => has('b', '', 'Q' + (i + 1)));
-  const start = [...on(f.acts.includes('screens'), button('screens')), ...on(d.screens > 1, has('div', 'sides', ...quads)), ...on(f.sides.length, has('div', 'sides', button('browser'), ...f.sides.map(button))), ...['back', 'forward'].filter((id) => f.places[id]).map(button),
+  const start = [...on(f.acts.includes('screens'), button('screens')), ...on(d.screens > 1, has('div', 'sides', ...quads, glyph('speaker-high'))), ...on(f.sides.length, has('div', 'sides', button('browser'), ...f.sides.map(button))), ...['back', 'forward'].filter((id) => f.places[id]).map(button),
     ...acts(true), has('div', f.places.url ? 'url' : 'gap')];
   const rest = [...acts(false), ...['sidebar'].filter((id) => f.acts.includes(id)).map(button), /* last of them, as in strip.html */ ...extensionsAt(d, 'bar').map((id) => glyph('puzzle-piece', known.extensions.find((x) => x.id === id).icon)), ...on(f.more, glyph('dots-three')),
     ...on(f.line, has('div', 'line')), ...f.marks.map((i) => glyph('globe', d.marks[i].icon)), ...on(f.moreMarks, glyph('bookmarks-simple')), ...on(f.add, glyph('plus')),

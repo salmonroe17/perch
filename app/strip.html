@@ -60,6 +60,12 @@
   #gap { flex: 1; }
   #sides button { position: relative; }
   #quads button { font-weight: 600; }
+  .quad { position: relative; display: flex; }
+  /* On the button's corner while the pointer is on it. The keyboard has Cmd+W and the dropdown. */
+  #bar .shut-quad { position: absolute; top: -2px; right: -2px; width: 14px; height: 14px; border-radius: 50%; background: #1c1c1e; color: #fff; box-shadow: 0 0 0 1px #ffffff80; opacity: 0; pointer-events: none; }
+  #bar .quad:hover .shut-quad { opacity: 1; pointer-events: auto; }
+  #bar .shut-quad:hover { background: #d70015; }
+  .shut-quad svg { width: 8px; height: 8px; }
   #quads button.onto { outline: 2px solid currentColor; } /* where a dragged one would land */
   #update { position: relative; }
   #messenger.new::after, #update.new::after { content: ''; position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: #ff3b30; box-shadow: 0 0 0 1.5px #fff; }
@@ -113,7 +119,13 @@
 </div><button id="fold"><svg><use href="#caret-up"/></svg></button></div>
 <div id="bar" class="shut" hidden><div class="row">
   <button id="screens"><svg><use/></svg></button>
-  <div id="quads" class="group"><button>Q1</button><button>Q2</button><button>Q3</button><button>Q4</button></div>
+  <div id="quads" class="group">
+    <span class="quad"><button>Q1</button><button class="shut-quad" tabindex="-1"><svg><use href="#x-bold"/></svg></button></span>
+    <span class="quad"><button>Q2</button><button class="shut-quad" tabindex="-1"><svg><use href="#x-bold"/></svg></button></span>
+    <span class="quad"><button>Q3</button><button class="shut-quad" tabindex="-1"><svg><use href="#x-bold"/></svg></button></span>
+    <span class="quad"><button>Q4</button><button class="shut-quad" tabindex="-1"><svg><use href="#x-bold"/></svg></button></span>
+    <button id="hear"><svg><use href="#speaker-high"/></svg></button>
+  </div>
   <div id="sides" class="group"></div>
   <button id="back" data-tip="Back" aria-label="Back"><svg><use href="#arrow-left"/></svg></button>
   <button id="forward" data-tip="Forward" aria-label="Forward"><svg><use href="#arrow-right"/></svg></button>

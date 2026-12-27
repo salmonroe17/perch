@@ -24,8 +24,8 @@ function fit(d, width) {
   const places = { back: d.side !== 'messenger' && shows('back'), forward: d.side !== 'messenger' && shows('forward'), url: d.side === 'browser' && shows('url'), settings: shows('settings'), update: !!d.update.version && shows('update') }; // only there when there is one
   const add = () => canAdd(d) && !moreMarks();
   const line = () => marks.length > 0 || moreMarks() || add();
-  // Each button takes 32, the line 13, the address field 64, each side and each screen 28.
-  const start = () => (d.screens > 1 ? 6 + 28 * d.screens : 0) + (sides.length ? 34 + 28 * sides.length : 0) + 64 * places.url + 32 * (places.back + places.forward + first.length);
+  // Each button takes 32, the line 13, the address field 64, each side and each screen 28, as does the sound's button beside them.
+  const start = () => (d.screens > 1 ? 34 + 28 * d.screens : 0) + (sides.length ? 34 + 28 * sides.length : 0) + 64 * places.url + 32 * (places.back + places.forward + first.length);
   const rest = (most = 3) => 13 * line() + 32 * (places.settings + places.update + acts.length + marks.length + more() + moreMarks() + add() + Math.min(extensions, most));
   // Sites go last, and the one on show stays.
   const tuck = () => { const i = sides.findLastIndex((id) => id !== d.side); return i >= 0 && !!sides.splice(i, 1); };

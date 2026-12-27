@@ -168,6 +168,20 @@ try {
   await wait(500);
   assert.equal(await rows(), null, 'a second press closes the dropdown');
   ok("a screen's dropdown has its address, and can keep the sound there");
+  const listen = async (n) => {
+    await wait(450);
+    await bar("document.getElementById('hear').click()");
+    await until(async () => (await rows())?.length === 5, 'the sound dropdown');
+    if (n === 3) await shot('screens-sound.png');
+    await pick((await rows())[n]);
+    await until(async () => !(await rows()), 'it closes');
+  };
+  await listen(3);
+  assert.deepEqual((await seen()).map((r) => r.muted), [true, true, false, true], 'Q3 is heard');
+  assert.equal(await at(), 4, 'and Q4 still selected');
+  await listen(0);
+  assert.deepEqual((await seen()).map((r) => r.muted), [true, true, true, false], 'the selected one again');
+  ok('the speaker button picks the screen to hear');
 
   const run = (p, code) => main(({ views }, [p, code]) => views.find((v) => v.getVisible() && new URL(v.webContents.getURL()).pathname === p).webContents.executeJavaScript(code, true), [p, code]);
   await run('/d', "document.getElementById('full').click()");
@@ -220,9 +234,38 @@ try {
   app = await launch();
   await until(async () => (await paths()) === before, 'the same screens after a restart');
   ok('screens are remembered');
+  await key('2', KEY);
+  await until(async () => (await at()) === 2, 'Cmd+2 to close');
+  const four = (await paths()).split(',');
+  const without = (...gone) => four.filter((_, i) => !gone.includes(i)).join();
   await menu();
   await pick('Close this screen');
-  await until(async () => (await seen()).length === 3, 'closed one');
+  await until(async () => (await paths()) === without(1), 'closed from its dropdown');
+  assert.equal(await at(), 2, 'the one that takes its place is selected');
+  await screens(4);
+  await until(async () => (await paths()) === without(1) + ',' + four[1], 'its page comes back');
+  const now = (await paths()).split(',');
+  // The X, by a real press, on a screen that isn't selected.
+  const onX = (type, clickCount = 1) => main(async ({ win }, [type, clickCount]) => {
+    const [x, y] = await win.webContents.executeJavaScript('(() => { const r = quads[2].nextElementSibling.getBoundingClientRect(); return [r.x + 7, r.y + 7]; })()');
+    win.webContents.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button: 'left', clickCount });
+  }, [type, clickCount]);
+  assert.equal(await bar("getComputedStyle(quads[2].nextElementSibling).pointerEvents"), 'none', 'no X until pointed at');
+  await onX('mouseMove');
+  await until(() => bar("getComputedStyle(quads[2].nextElementSibling).opacity === '1'"), 'the X shows');
+  await shot('screens-close.png');
+  await onX('mouseDown');
+  await onX('mouseUp');
+  await onX('mouseDown', 2);
+  await onX('mouseUp', 2);
+  await until(async () => (await paths()) === now.filter((_, i) => i !== 2).join(), 'the X closes its own screen');
+  assert.equal(await at(), 2, 'and leaves the selected one');
+  await key('w', KEY);
+  await until(async () => (await seen()).length === 2, 'Cmd+W closes the selected screen');
+  assert.equal(await at(), 2);
+  await main(({ views }, k) => views.find((v) => v.getVisible()).webContents.sendInputEvent({ type: 'keyDown', keyCode: 'w', modifiers: [k, 'isAutoRepeat'] }), KEY);
+  await wait(300);
+  assert.equal((await seen()).length, 2, 'held down, it closes no more');
   await screens(1);
   await wait(500);
   assert.equal(await bar("document.getElementById('quads').offsetWidth"), 0);

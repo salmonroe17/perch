@@ -21,7 +21,7 @@ function fold(open) {
 }
 const NAMES = { home: 'Home', history: 'History' };
 const SCREENS = [['One screen', 'square'], ['Two side by side', 'square-split-horizontal'], ['Two above, one below', 'grid-three'], ['Four screens', 'grid-four']];
-const quads = [...$('quads').children];
+const quads = [...$('quads').querySelectorAll('.quad > :first-child')];
 const buttonOf = (id) => [...$('extensions').shadowRoot.querySelectorAll('.action')].find((b) => b.id === id);
 let drawn = null, open = null, shut = { kind: null, at: 0 };
 const extensionsIn = (place) => extensionsAt(drawn, place);
@@ -54,6 +54,10 @@ function menuItems(kind) {
   }
   if (kind === 'screens') return SCREENS.map(([label, icon], i) => ({ id: 'screens:' + (i + 1), label, icon, pressed: drawn.screens === i + 1 }));
   if (kind === 'screen') return screenItems();
+  if (kind === 'hear') {
+    return [{ id: 'hear:-1', label: 'Whichever screen I pick', icon: 'speaker-high', pressed: !drawn.held },
+      ...drawn.names.map((name, i) => ({ id: 'hear:' + i, label: `Q${i + 1}${name ? ': ' + name : ''}`, icon: 'speaker-high', pressed: drawn.held && drawn.heard === i }))];
+  }
   const items = drawn.sites.filter(({ id }) => $(id).hidden && !drawn.hidden.includes(id)).map(({ id, name, icon }) => ({ id: 'side:' + id, label: name, icon }));
   items.push(...actionsHere(drawn).filter((id) => $(id).hidden).map((id) => ({
     id, label: NAMES[id] || $(id).dataset.tip, icon: $(id).querySelector('use').getAttribute('href').slice(1),
@@ -82,7 +86,7 @@ function arrange() {
   shownMarks = new Set(marks);
 }
 function showMenu(kind, refresh) {
-  const own = kind === 'screen' ? quads[drawn.at] : $({ marks: 'more-marks', history: 'history', actions: 'more', screens: 'screens' }[kind]);
+  const own = kind === 'screen' ? quads[drawn.at] : $({ marks: 'more-marks', history: 'history', actions: 'more', screens: 'screens', hear: 'hear' }[kind]);
   const r = (own.hidden ? $('more') : own).getBoundingClientRect();
   perch.send('menu', { kind, refresh, center: r.left + r.width / 2, items: kind === 'history' ? [] : menuItems(kind) }); // the app keeps the history
 }
@@ -100,6 +104,7 @@ perch.onPick(({ id, right }) => {
   else if (kind === 'ext') buttonOf(rest)?.click();
   else if (kind === 'side') perch.send('side', rest);
   else if (kind === 'screens' && rest) perch.send('screens', Number(rest));
+  else if (kind === 'hear') perch.send('hear', Number(rest));
   else if (['sound', 'enlarge', 'close-screen'].includes(kind)) perch.send(kind);
   else $(id).click();
 });
@@ -152,10 +157,12 @@ function draw(d) {
   label($('messenger'), d.unread ? 'Messenger: new message' : 'Messenger');
   $('quads').hidden = d.screens < 2;
   quads.forEach((b, i) => {
-    b.hidden = i >= d.screens;
+    b.parentElement.hidden = i >= d.screens;
     b.setAttribute('aria-pressed', i === d.at);
     label(b, `Screen ${i + 1}${d.names[i] ? ': ' + d.names[i] : ''}`);
+    label(b.nextElementSibling, `Close screen ${i + 1}`);
   });
+  label($('hear'), `Sound: Q${d.heard + 1}${d.held ? '' : ', the screen you picked'}`);
   icon($('screens'), SCREENS[d.screens - 1][1]);
   label($('screens'), 'Screens');
   $('extensions').setAttribute('tab', d.tab);
@@ -217,8 +224,11 @@ quads.forEach((b, i) => {
     waiting = setTimeout(() => toggleMenu('screen'), 220);
   };
   b.onpointerdown = (e) => { if (e.button === 0) dragged = i; };
+  b.parentElement.oncontextmenu = (e) => { e.preventDefault(); perch.send('screen-menu', i); };
+  // Only the first of a double press, or the next screen's X slides under the pointer and closes that too.
+  b.nextElementSibling.onclick = (e) => { if (e.detail < 2) perch.send('close-screen', i); };
 });
-const quadAt = (e) => quads.indexOf(e.target.closest?.('#quads button'));
+const quadAt = (e) => quads.indexOf(e.target.closest?.('.quad')?.firstElementChild);
 addEventListener('pointermove', (e) => { for (const [i, b] of quads.entries()) b.classList.toggle('onto', dragged !== null && i !== dragged && i === quadAt(e)); });
 addEventListener('pointerup', (e) => {
   const to = quadAt(e);
@@ -227,6 +237,7 @@ addEventListener('pointerup', (e) => {
   for (const b of quads) b.classList.remove('onto');
 });
 $('screens').onclick = () => toggleMenu('screens');
+$('hear').onclick = () => toggleMenu('hear');
 $('fold').onclick = () => perch.send('fold');
 // Whether the pointer is on the toolbar, which in full screen keeps the Mac's menu bar off it.
 let over = false;

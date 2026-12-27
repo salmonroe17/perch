@@ -207,8 +207,10 @@ function closePane(pane) {
   const other = shell.panes.find((p) => p !== pane);
   if (!other) return;
   if (pane.sides.messenger) moveMessenger(pane, selected === pane ? other : selected); // or no message would be noticed
-  shell.panes.splice(shell.panes.indexOf(pane), 1);
-  shell.at = Math.max(0, shell.panes.indexOf(selected));
+  const i = shell.panes.indexOf(pane);
+  shell.panes.splice(i, 1);
+  shell.at = selected === pane ? Math.min(i, shell.panes.length - 1) : shell.panes.indexOf(selected); // or the one that takes its place
+  if (shell.held === pane) shell.held = null;
   if (shell.panes.length === 1) shell.big = false;
   for (const v of viewsOf(pane)) { shell.win.contentView.removeChildView(v); v.webContents.close(); }
 }
@@ -233,6 +235,22 @@ function setScreens(shell, count) {
   makeRoom();
   settle(shell);
   front(shell).webContents.focus();
+}
+// One of several. What it showed comes back when a screen is added.
+function closeScreen(shell, pane) {
+  if (shell.panes.length === 1 || !shell.panes.includes(pane)) return;
+  closeBox(shell);
+  shell.spare = [entryOf(pane), ...shell.spare].slice(0, MOST_SCREENS);
+  closePane(pane);
+  makeRoom();
+  settle(shell);
+  front(shell).webContents.focus();
+}
+// The screen to hear, whichever is selected. None: the selected one.
+function hear(shell, pane) {
+  shell.held = pane || null;
+  hush(shell);
+  shell.draw();
 }
 function enlarge(shell) {
   if (shell.panes.length === 1) return;
@@ -766,15 +784,16 @@ strip('screens', setScreens);
 strip('screen', (shell, i) => { select(shell, shell.panes[i]); front(shell).webContents.focus(); });
 strip('swap', (shell, [a, b]) => swap(shell, a, b));
 strip('enlarge', enlarge);
-strip('close-screen', (shell) => {
-  if (shell.panes.length === 1) return;
-  closeBox(shell);
-  closePane(shell.pane);
-  makeRoom();
-  settle(shell);
-  front(shell).webContents.focus();
+strip('close-screen', (shell, i) => closeScreen(shell, shell.panes[i] || shell.pane));
+strip('sound', (shell) => hear(shell, shell.held !== shell.pane && shell.pane));
+strip('hear', (shell, i) => { closeBox(shell); hear(shell, shell.panes[i]); });
+strip('screen-menu', (shell, i) => {
+  const pane = shell.panes[i], held = pane && shell.held === pane;
+  if (pane) Menu.buildFromTemplate([
+    { label: 'Keep the Sound on This Screen', type: 'checkbox', checked: held, click: () => hear(shell, !held && pane) },
+    { label: 'Close This Screen', click: () => closeScreen(shell, pane) },
+  ]).popup({ window: shell.win });
 });
-strip('sound', (shell) => { shell.held = shell.held === shell.pane ? null : shell.pane; hush(shell); shell.draw(); });
 strip('incognito', switchIncognito);
 strip('settings', () => openSettings());
 strip('tip', (shell, tip) => {
@@ -932,7 +951,8 @@ const COMMANDS = {
   print: ['Print…', 'Cmd+P', (t) => t.wc.print()],
   tools: ['Developer Tools', 'Alt+Cmd+I', (t) => t.wc.openDevTools({ mode: 'detach' })],
   toolbar: ['Show or Hide Toolbar', 'Shift+Cmd+B', foldToolbar],
-  close: ['Close Window', 'Cmd+W', (t) => t.win.close()],
+  close: ['Close Screen or Window', 'Cmd+W', (t) => (t.shell?.panes.length > 1 ? closeScreen(t.shell, t.shell.pane) : t.win.close())],
+  closeWindow: ['Close Window', 'Shift+Cmd+W', (t) => t.win.close()],
 };
 // Screens and the switch go by number: Cmd+1 to 4, and Option+Cmd (on Windows, Alt) + 1 to 9.
 const SITE_KEYS = MAC ? 'Alt+Cmd+' : 'Alt+';
@@ -943,7 +963,7 @@ function byNumber(shell, n, isSite) {
   if (isSite) show(shell, it); else select(shell, it);
   return true;
 }
-const allowed = (id, t) => t.win !== settings || ['close', 'settings', 'toolbar'].includes(id);
+const allowed = (id, t) => t.win !== settings || ['close', 'closeWindow', 'settings', 'toolbar'].includes(id);
 // The window is a panel, which can take keys while another app owns the menu
 // bar, so shortcuts are read here as well as from the menu.
 function wireKeys(wc, win) {
@@ -962,6 +982,7 @@ function wireKeys(wc, win) {
     if (!id || !allowed(id, { win })) return;
     const cmd = COMMANDS[id];
     e.preventDefault();
+    if (id === 'close' && i.isAutoRepeat) return; // held down, it would close every screen and then the window
     const shell = shellOf(win);
     cmd[2]({ win, shell, wc: front(shell)?.webContents || win.webContents });
   });
@@ -979,7 +1000,7 @@ function buildMenu() {
       sep, { role: 'quit' }] },
     { label: 'File', submenu: [
       { label: 'New Window', accelerator: 'CmdOrCtrl+N', click: () => openWindow(home()) },
-      item('address'), item('print'), item('close')] },
+      item('address'), item('print'), item('close'), item('closeWindow')] },
     { role: 'editMenu' },
     { label: 'View', submenu: [item('back'), item('forward'), item('home'), item('reload'), sep, item('find'), sep,
       item('toolbar'), sep,
