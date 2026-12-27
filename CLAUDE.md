@@ -13,7 +13,7 @@ Electron; shares nothing with Google Chrome.
 - `app/fit.js` decides which buttons fit. The toolbar and the preview in Settings share it.
 - `app/defaults.json` home page, bookmarks, extensions and sites (Twitch) a new copy starts
   with. Read only on the very first launch.
-- `dev/` tests, the test extension, the icon script and the README's comic, not shipped.
+- `dev/` tests, the test extension, the icon script and the README's comics, not shipped.
   `mute-others.swift` and `MuteOthers.cs` are the helpers behind `app/mute.js`.
 - `~/Library/Caches/perch-build` dependencies and build output. Safe to delete.
 - `~/Applications/Perch.app` the installed app; its sign-ins, extensions and

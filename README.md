@@ -28,6 +28,8 @@ you click somewhere else. One button, the pin, turns that on and off.
 Streaming sites love to open an ad in a new tab when you press play. Perch stops pages
 from opening new tabs and windows, so you stay on the one you're watching.
 
+![A six-panel comic. Without Perch, someone presses play and an ad opens in a new window. They close it, three more open, and they miss the tip-off. With Perch, they press play, the ad is blocked, and there's just the game. They ask: what pop-ups?](docs/images/popups.png)
+
 - A real link that would open a new tab opens in the same window instead.
 - Sign-in windows from Google, Apple, Microsoft and Facebook still open, so you can log in.
 - It's on from the start. One button turns it off if a site needs it.
