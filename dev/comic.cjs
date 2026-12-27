@@ -1,4 +1,4 @@
-// Draws the README's two comics, docs/images/comic.png and popups.png. Run it with Electron on a Mac, whose Chalkboard font it uses:
+// Draws the README's two comics, docs/images/comic.png and popup-comic.png. Run it with Electron on a Mac, whose Chalkboard font it uses:
 //   ~/Library/Caches/perch-build/node_modules/.bin/electron dev/comic.cjs
 const fs=require('fs');const INK='#1b1530';const F="'Chalkboard SE','Comic Sans MS',sans-serif";
 const W=480,H=450,G=24;
@@ -64,5 +64,5 @@ const draw=(panels)=>`<svg xmlns="http://www.w3.org/2000/svg" width="${TW}" heig
 const {app,BrowserWindow}=require('electron');
 const path=require('path');
 app.whenReady().then(async()=>{const w=new BrowserWindow({show:false,frame:false,width:TW,height:TH,useContentSize:true,enableLargerThanScreen:true,webPreferences:{offscreen:true}});w.setContentSize(TW,TH);
- for(const [name,p] of Object.entries({comic:panels,popups})){const page=path.join(require('os').tmpdir(),`perch-${name}.html`);fs.writeFileSync(page,'<meta charset=utf-8><body style="margin:0">'+draw(p));await w.loadFile(page);await new Promise(r=>setTimeout(r,600));fs.writeFileSync(path.join(__dirname,`../docs/images/${name}.png`),(await w.webContents.capturePage()).toPNG());}
+ for(const [name,p] of Object.entries({comic:panels,'popup-comic':popups})){const page=path.join(require('os').tmpdir(),`perch-${name}.html`);fs.writeFileSync(page,'<meta charset=utf-8><body style="margin:0">'+draw(p));await w.loadFile(page);await new Promise(r=>setTimeout(r,600));fs.writeFileSync(path.join(__dirname,`../docs/images/${name}.png`),(await w.webContents.capturePage()).toPNG());}
  app.exit()});
