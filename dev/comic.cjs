@@ -4,7 +4,8 @@ const fs=require('fs');const INK='#1b1530';const F="'Chalkboard SE','Comic Sans 
 const W=480,H=450,G=24;
 const st=`stroke="${INK}" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"`;
 const text=(x,y,lines,size=27,o={})=>lines.map((l,i)=>`<text x="${x}" y="${y+i*size*1.18}" font-family="${F}" font-weight="700" font-size="${size}" text-anchor="${o.a||'middle'}" fill="${o.fill||INK}" ${o.x||''}>${l}</text>`).join('');
-const caption=(lines)=>`<rect x="-4" y="-4" width="${W+8}" height="${20+lines.length*32}" fill="#ffd84a" ${st}/>`+text(W/2,34,lines,25.5);
+let shirt='#6a2be0',strip='#ffd84a'; // each comic has its own, so they don't look alike
+const caption=(lines)=>`<rect x="-4" y="-4" width="${W+8}" height="${20+lines.length*32}" fill="${strip}" ${st}/>`+text(W/2,34,lines,25.5);
 // a speech bubble with its tail pointing at tx,ty
 const bubble=(cx,y,w,lines,tx,ty,o={})=>{const s=o.size||26,h=lines.length*s*1.18+22,b=y+h,k=Math.max(cx-w/2+34,Math.min(cx+w/2-34,tx));
  return `<path d="M${k-13},${b-6} L${tx},${ty} L${k+13},${b-6}" fill="#fff" ${st}/><rect x="${cx-w/2}" y="${y}" width="${w}" height="${h}" rx="22" fill="#fff" ${st}/><path d="M${k-11},${b-5} L${k+11},${b-5}" stroke="#fff" stroke-width="8"/>`+text(cx,y+s*1.05+8,lines,s);};
@@ -14,10 +15,10 @@ function person(x,y,o={}){const eye={open:`<circle cx="-15" cy="-4" r="5" fill="
  wide:`<circle cx="-15" cy="-5" r="13" fill="#fff" ${st}/><circle cx="21" cy="-5" r="13" fill="#fff" ${st}/><circle cx="-11" cy="-4" r="4" fill="${INK}"/><circle cx="25" cy="-4" r="4" fill="${INK}"/>`,
  happy:`<path d="M-24,-2q9,-13 18,0M11,-2q9,-13 18,0" fill="none" ${st}/>`}[o.eyes||'open'];
  const mouth={smile:`<path d="M-9,18q12,13 26,0" fill="none" ${st}/>`,flat:`<path d="M-6,22h20" ${st}/>`,shout:`<ellipse cx="6" cy="25" rx="13" ry="15" fill="#8d1f3a" ${st}/>`,grin:`<path d="M-14,14h40q-4,24 -20,24t-20,-24z" fill="#fff" ${st}/>`}[o.mouth||'smile'];
- const arms={desk:`<path d="M-48,96q-14,40 22,44M52,96q30,30 42,36" fill="none" stroke="${INK}" stroke-width="30" stroke-linecap="round"/><path d="M-48,96q-14,40 22,44M52,96q30,30 42,36" fill="none" stroke="#6a2be0" stroke-width="22" stroke-linecap="round"/><circle cx="-22" cy="140" r="13" fill="#f2b48c" ${st}/><circle cx="96" cy="133" r="13" fill="#f2b48c" ${st}/>`,
- chin:`<path d="M52,100q34,14 6,-42" fill="none" stroke="${INK}" stroke-width="30" stroke-linecap="round"/><path d="M52,100q34,14 6,-42" fill="none" stroke="#6a2be0" stroke-width="22" stroke-linecap="round"/><circle cx="50" cy="42" r="15" fill="#f2b48c" ${st}/>`,
- up:`<path d="M-46,96q-44,-20 -38,-78M50,96q46,-20 40,-78" fill="none" stroke="${INK}" stroke-width="30" stroke-linecap="round"/><path d="M-46,96q-44,-20 -38,-78M50,96q46,-20 40,-78" fill="none" stroke="#6a2be0" stroke-width="22" stroke-linecap="round"/><circle cx="-84" cy="8" r="15" fill="#f2b48c" ${st}/><circle cx="90" cy="8" r="15" fill="#f2b48c" ${st}/>`}[o.arms||'desk'];
- return `<g transform="translate(${x},${y})"><path d="M-62,230V104q0,-36 40,-38h48q40,2 40,38V230z" fill="#6a2be0" ${st}/><rect x="-12" y="44" width="30" height="30" fill="#e09b72" ${st}/>
+ const arms={desk:`<path d="M-48,96q-14,40 22,44M52,96q30,30 42,36" fill="none" stroke="${INK}" stroke-width="30" stroke-linecap="round"/><path d="M-48,96q-14,40 22,44M52,96q30,30 42,36" fill="none" stroke="${shirt}" stroke-width="22" stroke-linecap="round"/><circle cx="-22" cy="140" r="13" fill="#f2b48c" ${st}/><circle cx="96" cy="133" r="13" fill="#f2b48c" ${st}/>`,
+ chin:`<path d="M52,100q34,14 6,-42" fill="none" stroke="${INK}" stroke-width="30" stroke-linecap="round"/><path d="M52,100q34,14 6,-42" fill="none" stroke="${shirt}" stroke-width="22" stroke-linecap="round"/><circle cx="50" cy="42" r="15" fill="#f2b48c" ${st}/>`,
+ up:`<path d="M-46,96q-44,-20 -38,-78M50,96q46,-20 40,-78" fill="none" stroke="${INK}" stroke-width="30" stroke-linecap="round"/><path d="M-46,96q-44,-20 -38,-78M50,96q46,-20 40,-78" fill="none" stroke="${shirt}" stroke-width="22" stroke-linecap="round"/><circle cx="-84" cy="8" r="15" fill="#f2b48c" ${st}/><circle cx="90" cy="8" r="15" fill="#f2b48c" ${st}/>`}[o.arms||'desk'];
+ return `<g transform="translate(${x},${y})"><path d="M-62,230V104q0,-36 40,-38h48q40,2 40,38V230z" fill="${shirt}" ${st}/><rect x="-12" y="44" width="30" height="30" fill="#e09b72" ${st}/>
  <path d="M-46,-14q-4,66 50,66t50,-66q0,-44 -50,-44t-50,44z" fill="#f2b48c" ${st}/>${o.sweat?`<path d="M66,-34q14,18 0,24q-14,-6 0,-24z" fill="#7cc8ff" ${st}/>`:''}
  <path d="M-50,-8q-12,-66 40,-66q70,-14 66,62q-10,-26 -26,-32q-50,12 -68,0q-10,12 -12,36z" fill="#33203f" ${st}/>${eye}${mouth}${arms}</g>`;}
 const desk=`<rect x="-4" y="392" width="${W+8}" height="70" fill="#c98a55" ${st}/>`;
@@ -48,6 +49,7 @@ const pointer=(x,y)=>`<path transform="translate(${x},${y}) scale(1.5)" d="M0,0V
 const play=(x,y,k=1)=>`<g transform="translate(${x},${y}) scale(${k})"><circle r="27" fill="#fff" ${st}/><path d="M-8,-13L15,0L-8,13Z" fill="${INK}" ${st}/></g>`;
 const shield=(x,y,k)=>`<g transform="translate(${x},${y}) scale(${k})"><path d="M0,-50q22,16 44,16v30q0,40 -44,58q-44,-18 -44,-58v-30q22,0 44,-16z" fill="#6a2be0" ${st}/><path d="M-19,2L-5,17L21,-13" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></g>`;
 const site=(o)=>game(0,0,246,154,o), inPerch=(inner)=>perch(4,4,238,146,`<svg x="8" y="26" width="230" height="120">${inner}</svg>`);
+shirt='#12a594';strip='#ff9fc6';
 const popups=[
  ['p1',caption(['Without Perch, you press play.'])+bubble(128,74,190,['Game time!'],116,196)+desk+person(104,278,{eyes:'happy',mouth:'grin'})+monitor(200,164,262,170,site()+play(123,74)+pointer(130,84))],
  ['p3',caption(['An ad opens in a new window.'])+desk+person(104,290,{eyes:'wide',mouth:'flat',sweat:1})+monitor(200,164,262,170,site()+ad(24,14,198,124,'#e5383b',['YOU WON!','CLICK HERE'],27))+bubble(130,86,216,['I just clicked','play!'],112,212)],
