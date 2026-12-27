@@ -3,16 +3,34 @@
 **Waiting on your AI to finish building? Tired of flipping between windows just to
 keep an eye on the game?**
 
-Perch is a small browser window for Mac and Windows that stays on top of everything,
-even full-screen apps. Put on a game, a stream or a video, up to four at once, and
-keep working underneath.
+Perch is a small browser for Mac and Windows that sits on top of all your other windows,
+even full-screen apps. Put on a game, a stream or a video and keep working underneath.
 
 [![Download for Mac](https://img.shields.io/github/v/release/salmonroe17/perch?style=for-the-badge&label=Download%20for%20Mac&color=6a2be0&cacheSeconds=300)](https://github.com/salmonroe17/perch/releases/latest/download/Perch-Mac.zip)
 [![Download for Windows](https://img.shields.io/github/v/release/salmonroe17/perch?style=for-the-badge&label=Download%20for%20Windows&color=6a2be0&cacheSeconds=300)](https://github.com/salmonroe17/perch/releases/latest/download/Perch-Windows.zip)
 
 ![A six-panel comic. Someone asks their AI to build something and waits. They put a game on, but it vanishes behind other windows with every click, and they miss the big shot. Then they get Perch: the game stays on top, and four games fit at once. When the AI says it's done, they answer: after overtime.](docs/images/comic.png)
 
-## Watch up to four things at once
+## <img src="docs/images/icons/pin.svg" width="32" align="center" alt=""> Floats on top of everything
+
+Perch stays above every other window, so what you're watching never gets buried when
+you click somewhere else. One button, the pin, turns that on and off.
+
+- **On:** Perch stays in view over your other apps, full-screen ones included.
+- **Off:** it acts like a normal window, and other windows can cover it.
+- Option+Shift+Space (Alt+Shift+Space on Windows) hides Perch from anywhere, and brings
+  it back.
+
+## <img src="docs/images/icons/popups.svg" width="32" align="center" alt=""> Blocks new tabs and windows
+
+Streaming sites love to open an ad in a new tab when you press play. Perch stops pages
+from opening new tabs and windows, so you stay on the one you're watching.
+
+- A real link that would open a new tab opens in the same window instead.
+- Sign-in windows from Google, Apple, Microsoft and Facebook still open, so you can log in.
+- It's on from the start. One button turns it off if a site needs it.
+
+## <img src="docs/images/icons/screens.svg" width="32" align="center" alt=""> Watch up to four things at once
 
 Press the screens button and pick one screen, two side by side, two above one, or four.
 Each has its own page, and the toolbar works on the one you pick with **Q1** to **Q4**,
@@ -30,13 +48,10 @@ or by clicking inside it.
 
 ![Perch showing a web page, with live scores in the sidebar](docs/images/window.png)
 
-The buttons that matter most sit right on the toolbar:
+More buttons that sit right on the toolbar:
 
 | Button | What it's for | How it helps |
 | :-: | --- | --- |
-| <img src="docs/images/icons/pin.svg" width="40" alt=""> | **Stay on top** | Keeps Perch above everything, even full-screen apps. Turn it off and it acts like a normal window. |
-| <img src="docs/images/icons/screens.svg" width="40" alt=""> | **Split into screens** | Shows one, two, three or four pages at once, each with its own site. |
-| <img src="docs/images/icons/popups.svg" width="40" alt=""> | **Block new tabs and windows** | Stops links and ads from opening anything new. On streaming sites this helps the most. |
 | <img src="docs/images/icons/ads.svg" width="40" alt=""> | **Block ads** | An ad blocker is built in, with nothing to install. |
 | <img src="docs/images/icons/mute.svg" width="40" alt=""> | **Mute other apps** | Silences every other app on your computer, so you only hear the game. |
 | <img src="docs/images/icons/chat.svg" width="40" alt=""> | **Hide chat** | Hides a site's chat and gives the space to the video. |
@@ -111,8 +126,6 @@ Perch needs that to silence them, and never records anything.
 
 ## Good to know
 
-- Option+Shift+Space (Alt+Shift+Space on Windows) shows or hides Perch from
-  anywhere.
 - If a link or login stops working, turn off the pop-up blocker in the toolbar
   for a moment.
 - Right-click a red dot and choose **Mark as Read** to take it away until something
@@ -120,7 +133,6 @@ Perch needs that to silence them, and never records anything.
 - Cmd+1 to Cmd+4 pick a screen. Option+Cmd+1 to 9 pick from the switch: the browser,
   Messenger, YouTube and so on, in its order. On Windows these are Ctrl+1 to 4 and
   Alt+1 to 9.
-- The pin button turns floating off, so Perch acts like a normal window.
 - In Settings, anything on the toolbar can be moved to its dropdown or hidden, and
   the toolbar can have two rows.
 - Settings, then Sites, adds any website beside the ones already there, with the icon
