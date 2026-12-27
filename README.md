@@ -50,10 +50,13 @@ or by clicking inside it.
 
 ![Perch showing a web page, with live scores in the sidebar](docs/images/window.png)
 
-More buttons that sit right on the toolbar:
+The buttons that matter most sit right on the toolbar:
 
 | Button | What it's for | How it helps |
 | :-: | --- | --- |
+| <img src="docs/images/icons/pin.svg" width="40" alt=""> | **Stay on top** | Keeps Perch above everything, even full-screen apps. Turn it off and it acts like a normal window. |
+| <img src="docs/images/icons/popups.svg" width="40" alt=""> | **Block new tabs and windows** | Stops links and ads from opening anything new. On streaming sites this helps the most. |
+| <img src="docs/images/icons/screens.svg" width="40" alt=""> | **Split into screens** | Shows one, two, three or four pages at once, each with its own site. |
 | <img src="docs/images/icons/ads.svg" width="40" alt=""> | **Block ads** | An ad blocker is built in, with nothing to install. |
 | <img src="docs/images/icons/mute.svg" width="40" alt=""> | **Mute other apps** | Silences every other app on your computer, so you only hear the game. |
 | <img src="docs/images/icons/chat.svg" width="40" alt=""> | **Hide chat** | Hides a site's chat and gives the space to the video. |
