@@ -46,11 +46,11 @@ or by clicking inside it.
 - Drag one onto another to swap them.
 - Four videos use more power and internet than one.
 
-## Every button on the toolbar
+## One click away
 
 ![Perch showing a web page, with live scores in the sidebar](docs/images/window.png)
 
-All of these are one click away, right on the toolbar:
+The buttons that matter most sit right on the toolbar:
 
 | Button | What it's for | How it helps |
 | :-: | --- | --- |
@@ -62,17 +62,7 @@ All of these are one click away, right on the toolbar:
 | <img src="docs/images/icons/chat.svg" width="40" alt=""> | **Hide chat** | Hides a site's chat and gives the space to the video. |
 | <img src="docs/images/icons/sidebar.svg" width="40" alt=""> | **Show live scores** | Opens a sidebar with NBA scores, or the leagues you pick. |
 | <img src="docs/images/icons/browser.svg" width="40" alt=""> | **Switch between quick apps** | Jumps between the browser, Messenger, YouTube, Twitch and any site you add. |
-| <img src="docs/images/icons/history.svg" width="40" alt=""> | **See your history** | Lists the pages you visited, and marks the ones that were NBA games. |
-| <img src="docs/images/icons/incognito.svg" width="40" alt=""> | **Go incognito** | Browses privately, and forgets everything when you leave it. |
-| <img src="docs/images/icons/bookmarks.svg" width="40" alt=""> | **Open bookmarks** | Keeps all your saved pages under one icon. |
-| <img src="docs/images/icons/bookmark.svg" width="40" alt=""> | **Bookmark this page** | Saves the page you're on. |
-| <img src="docs/images/icons/back.svg" width="40" alt=""> | **Go back** | Returns to the page before. |
-| <img src="docs/images/icons/forward.svg" width="40" alt=""> | **Go forward** | Undoes going back. |
-| <img src="docs/images/icons/refresh.svg" width="40" alt=""> | **Refresh** | Loads the page again, handy when a stream freezes. |
-| <img src="docs/images/icons/home.svg" width="40" alt=""> | **Go home** | Opens your home page, which you choose in Settings. |
-| <img src="docs/images/icons/settings.svg" width="40" alt=""> | **Open Settings** | Changes themes, sites, scores, and which of these buttons show. |
-| <img src="docs/images/icons/update.svg" width="40" alt=""> | **Get the new version** | Appears when a newer Perch is out, and downloads it. |
-| <img src="docs/images/icons/fold.svg" width="40" alt=""> | **Fold the toolbar away** | Hides all of this, so the video gets the space. |
+| <img src="docs/images/icons/fold.svg" width="40" alt=""> | **Fold the toolbar away** | Hides the buttons, so the video gets the space. |
 
 ### Switch between your quick apps
 
