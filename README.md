@@ -16,6 +16,8 @@ even full-screen apps. Put on a game, a stream or a video and keep working under
 Perch stays above every other window, so what you're watching never gets buried when
 you click somewhere else. One button, the pin, turns that on and off.
 
+![Perch playing a video on top of the document someone is working in](docs/images/floating.png)
+
 - **On:** Perch stays in view over your other apps, full-screen ones included.
 - **Off:** it acts like a normal window, and other windows can cover it.
 - Option+Shift+Space (Alt+Shift+Space on Windows) hides Perch from anywhere, and brings
