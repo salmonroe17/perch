@@ -11,7 +11,7 @@ even full-screen apps. Put on a game, a stream or a video and keep working under
 
 ![A six-panel comic. Someone asks their AI to build something and waits. They put a game on, but it vanishes behind other windows with every click, and they miss the big shot. Then they get Perch: the game stays on top, and four games fit at once. When the AI says it's done, they answer: after overtime.](docs/images/comic.png)
 
-## <img src="docs/images/icons/pin.svg" width="32" align="center" alt=""> Floats on top of everything
+## <img src="docs/images/icons/pin.svg" width="32" align="absmiddle" alt=""> Floats on top of everything
 
 Perch stays above every other window, so what you're watching never gets buried when
 you click somewhere else. One button, the pin, turns that on and off.
@@ -23,7 +23,7 @@ you click somewhere else. One button, the pin, turns that on and off.
 - Option+Shift+Space (Alt+Shift+Space on Windows) hides Perch from anywhere, and brings
   it back.
 
-## <img src="docs/images/icons/popups.svg" width="32" align="center" alt=""> Blocks new tabs and windows
+## <img src="docs/images/icons/popups.svg" width="32" align="absmiddle" alt=""> Blocks new tabs and windows
 
 Streaming sites love to open an ad in a new tab when you press play. Perch stops pages
 from opening new tabs and windows, so you stay on the one you're watching.
@@ -32,7 +32,7 @@ from opening new tabs and windows, so you stay on the one you're watching.
 - Sign-in windows from Google, Apple, Microsoft and Facebook still open, so you can log in.
 - It's on from the start. One button turns it off if a site needs it.
 
-## <img src="docs/images/icons/screens.svg" width="32" align="center" alt=""> Watch up to four things at once
+## <img src="docs/images/icons/screens.svg" width="32" align="absmiddle" alt=""> Watch up to four things at once
 
 Press the screens button and pick one screen, two side by side, two above one, or four.
 Each has its own page, and the toolbar works on the one you pick with **Q1** to **Q4**,
