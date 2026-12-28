@@ -61,7 +61,7 @@ const server = http.createServer((q, r) => {
   if (q.url === '/talk') return r.end('<script>setTimeout(() => { document.body.innerHTML = "<input placeholder=\'Type here to send a message\'>"; }, 900)</script>');
   if (q.url === '/messages/') return r.end('<title>Messenger</title><style>:root{--header-height:56px}</style><div role=banner>Facebook</div><h1 id=talk>Chats</h1><div id=themed style="position:absolute;visibility:hidden;--header-height:56px;height:calc(100vh - var(--header-height))"></div><a id=out target=_blank href="/l.php?u=' + encodeURIComponent(base + '/from-messenger') + '">link</a><a id=feed href="/somebody">person</a>');
   if (q.url.startsWith('/tube')) return r.end('<title>Tube</title><video id=v width=200 height=100></video><div id=live-chat>chat</div><a id=in href="/tube2">video</a><a id=away target=_blank href="/redirect?q=' + encodeURIComponent(base + '/from-tube') + '">site</a>');
-  if (q.url === '/updates/latest') return r.end(JSON.stringify({ tag_name: 'v' + version, assets: [{ name: 'Perch-Mac.zip' }, { name: 'Perch-Windows.zip' }] }));
+  if (q.url === '/updates/latest') return r.end(JSON.stringify({ tag_name: 'v' + version, assets: [{ name: 'Perch-Mac.zip' }, { name: 'Perch-Mac-Intel.zip' }, { name: 'Perch-Windows.zip' }] }));
   if (q.url.startsWith('/updates/v9.10.0/Perch-')) {
     if (failing) return r.writeHead(404).end('gone');
     r.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': 400000 });

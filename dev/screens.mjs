@@ -270,6 +270,22 @@ try {
   await wait(500);
   assert.equal(await bar("document.getElementById('quads').offsetWidth"), 0);
   ok('a screen can be closed');
+
+  // On a Mac too old to mute other apps, that button is nowhere.
+  if (!WIN) {
+    await app.close().catch(() => {});
+    process.env.PERCH_MACOS = '12.7.6';
+    app = await launch();
+    await until(() => bar("document.getElementById('pin').offsetWidth > 0"), 'the toolbar on an older Mac');
+    assert.ok(await bar("document.getElementById('mute').hidden && !actionsHere(drawn).includes('mute')"));
+    await shot('older-mac.png');
+    await bar("document.getElementById('settings').click()");
+    const prefs = (code) => app.evaluate(({ webContents }, c) => webContents.getAllWebContents().find((w) => w.getURL().endsWith('/settings.html')).executeJavaScript(c), code);
+    await until(() => prefs("!!document.querySelector('[name=place-pin]')"), 'settings on an older Mac');
+    assert.ok(await prefs("!document.querySelector('[name=place-mute]') && !document.querySelector('#preview [href=\"#headphones\"]')"));
+    delete process.env.PERCH_MACOS;
+    ok('older Macs are not offered muting other apps');
+  }
 } catch (e) {
   await shot('screens-failure.png').catch(() => {});
   console.error(await field().catch(() => ''), await seen().catch(() => ''), await at().catch(() => ''));

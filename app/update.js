@@ -8,7 +8,7 @@ const downloads = require('./downloads');
 const TEST = process.env.PERCH_UPDATES;
 const LATEST = TEST ? TEST + '/latest' : 'https://api.github.com/repos/salmonroe17/perch/releases/latest';
 const FILES = TEST || 'https://github.com/salmonroe17/perch/releases/download';
-const NAME = process.platform === 'darwin' ? 'Perch-Mac.zip' : 'Perch-Windows.zip';
+const NAME = process.platform !== 'darwin' ? 'Perch-Windows.zip' : process.arch === 'x64' ? 'Perch-Mac-Intel.zip' : 'Perch-Mac.zip';
 
 const now = { version: null, state: 'new', done: 0 }; // state: new, busy, ready or failed
 let file = null, tell = () => {};

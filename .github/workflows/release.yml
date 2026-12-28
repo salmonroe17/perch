@@ -1,4 +1,4 @@
-# Builds the downloads for Mac and Windows. Pushing a tag such as v1.0.0, equal to
+# Builds the downloads for Mac, older Intel Macs and Windows. Pushing a tag such as v1.0.0, equal to
 # the version in package.json, also publishes them as a release.
 name: Downloads
 on:
@@ -25,6 +25,22 @@ jobs:
           PLAYWRIGHT_CORE="$RUNNER_TEMP/pw/node_modules/playwright-core" node ~/Library/Caches/perch-build/dev/first-run.mjs "$RUNNER_TEMP" ~/Applications/Perch.app/Contents/MacOS/Perch
       - uses: actions/upload-artifact@v4
         with: { name: Perch-Mac, path: Perch-Mac.zip }
+  # The same for older Macs, on a real Intel one.
+  intel:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: ./build.sh intel
+      - run: ditto -c -k --keepParent ~/Library/Caches/perch-build/out/Perch-darwin-x64/Perch.app Perch-Mac-Intel.zip
+      - name: A brand-new copy opens
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pw" playwright-core@1.66.1
+          PLAYWRIGHT_CORE="$RUNNER_TEMP/pw/node_modules/playwright-core" node ~/Library/Caches/perch-build/dev/first-run.mjs "$RUNNER_TEMP" ~/Library/Caches/perch-build/out/Perch-darwin-x64/Perch.app/Contents/MacOS/Perch
+      - uses: actions/upload-artifact@v4
+        with: { name: Perch-Mac-Intel, path: Perch-Mac-Intel.zip }
   windows:
     runs-on: windows-latest
     timeout-minutes: 20
@@ -38,7 +54,7 @@ jobs:
         with: { name: Perch-Windows, path: Perch-Windows.zip }
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [mac, windows]
+    needs: [mac, intel, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -51,4 +67,4 @@ jobs:
         run: |
           version=$(node -p "require('./package.json').version")
           [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "The tag is $GITHUB_REF_NAME but package.json says $version"; exit 1; }
-          gh release create "$GITHUB_REF_NAME" --title "Perch $version" --generate-notes Perch-Mac.zip Perch-Windows.zip
+          gh release create "$GITHUB_REF_NAME" --title "Perch $version" --generate-notes Perch-Mac.zip Perch-Mac-Intel.zip Perch-Windows.zip

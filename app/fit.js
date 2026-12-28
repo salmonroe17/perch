@@ -6,7 +6,7 @@ const BESIDE_MESSENGER = ['screens', 'reload', 'pin', 'sidebar', 'mute'], BESIDE
 // The buttons a person can move into the dropdown.
 const ACTIONS = ['screens', 'reload', 'home', 'pin', 'sidebar', 'mute', 'ads', 'popups', 'chat', 'history', 'incognito'];
 const FIRST_ROW = ['screens', 'reload', 'home']; // with two rows, the rest are on the second
-const actionsHere = (d) => (d.side === 'browser' ? ACTIONS : d.side === 'messenger' ? BESIDE_MESSENGER : BESIDE).filter((id) => !d.hidden.includes(id));
+const actionsHere = (d) => (d.side === 'browser' ? ACTIONS : d.side === 'messenger' ? BESIDE_MESSENGER : BESIDE).filter((id) => !d.hidden.includes(id) && (id !== 'mute' || d.canMute));
 const canAdd = (d) => d.canAdd && d.side === 'browser' && !d.hidden.includes('add');
 // Each extension is on the bar, in the dropdown or hidden, like any button.
 const extensionsAt = (d, place) => d.extensions.filter((id) => (d.hidden.includes('ext:' + id) ? 'off' : d.groupActions || d.unpinned.includes('ext:' + id) ? 'menu' : 'bar') === place);

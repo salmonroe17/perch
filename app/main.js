@@ -686,7 +686,7 @@ const drawnMarks = () => bookmarks().map((b) => ({ url: b.url, title: b.title, i
 const unpinned = () => placedIn(state.unpinned, ACTIONS);
 const hidden = () => placedIn(state.hidden, HIDEABLE);
 const isHidden = (id) => hidden().includes(id);
-const toolbarChoices = () => ({ unpinned: unpinned(), hidden: hidden(), groupActions: !!state.groupActions, groupMarks: state.groupMarks !== false, windowButtons: state.windowButtons !== false, twoRows: !!state.twoRows });
+const toolbarChoices = () => ({ canMute: mute.possible, unpinned: unpinned(), hidden: hidden(), groupActions: !!state.groupActions, groupMarks: state.groupMarks !== false, windowButtons: state.windowButtons !== false, twoRows: !!state.twoRows });
 const redraw = () => { for (const s of shells) { s.layout(true); s.draw(); } drawSettings(); };
 function change(values) {
   Object.assign(state, values);

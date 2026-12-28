@@ -17,7 +17,7 @@ const want = JSON.parse(fs.readFileSync(path.join(root, 'app/defaults.json')));
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'perch-first-'));
 const [shots = data, built] = process.argv.slice(2);
 const until = async (fn, what) => {
-  for (let i = 0; i < 100; i++) { if (await fn().catch(() => false)) return; await new Promise((r) => setTimeout(r, 200)); }
+  for (let i = 0; i < 300; i++) { if (await fn().catch(() => false)) return; await new Promise((r) => setTimeout(r, 200)); }
   throw new Error('timed out: ' + what);
 };
 const launch = () => _electron.launch({

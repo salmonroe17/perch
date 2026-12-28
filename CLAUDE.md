@@ -29,12 +29,17 @@ else, as losing focus closes dropdowns. They need
 
 `node ~/Library/Caches/perch-build/dev/first-run.mjs` checks a brand-new copy.
 
+Older Intel Macs: `./build.sh intel` builds for them, on the Electron version set in
+`build.sh` (43 is the last for macOS 12, where 2016 Macs stop; take its fixes while
+there are any). `./build.sh test-old` tests on that Electron, natively, as Intel code is
+20 times slower here. `release.yml` opens the Intel app on a real Intel Mac.
+
 Windows: `build.ps1` does what `build.sh` does. There is no Windows PC here, so
 `.github/workflows/windows.yml` builds and tests it on GitHub at each push; look
 at the run's screenshots too.
 
 Downloads: raise `version` in `package.json`, then push the matching tag
-(`v1.0.1`) from `main`. `release.yml` builds both apps and publishes them; the
+(`v1.0.1`) from `main`. `release.yml` builds all three and publishes them; the
 README's buttons always point at the newest.
 
 After each change: run the tests and look at the screenshots, quit Perch, then

@@ -10,8 +10,9 @@ const PLACES = [['bar', 'Toolbar'], ['menu', 'Dropdown'], ['off', 'Hidden']];
 let items = ITEMS; // with the extensions, once they are known
 function drawItems(extensions) {
   const next = extensions.map((x) => ['ext:' + x.id, x.title, 'puzzle-piece', true, x.icon]);
-  const at = ITEMS.findIndex(([id]) => id === 'bookmarks');
-  const all = [...ITEMS.slice(0, at), ...next, ...ITEMS.slice(at)];
+  const own = ITEMS.filter(([id]) => id !== 'mute' || known.canMute);
+  const at = own.findIndex(([id]) => id === 'bookmarks');
+  const all = [...own.slice(0, at), ...next, ...own.slice(at)];
   if (String(all) === String(items) && $('actions').children.length) return;
   const picks = Object.fromEntries(items.map(([id]) => [id, picked('place-' + id)]));
   items = all;
@@ -244,7 +245,7 @@ function glyph(name, image) {
 function drawPreview() {
   if (!known) return;
   const now = current(), theme = themes.find((t) => t.id === now.theme), site = now.theme === 'site';
-  const d = { ...now, side: 'browser', screens: known.screens, canAdd: known.canAdd, update: known.update, extensions: known.extensions.map((x) => x.id), marks: known.marks.map((m) => ({ ...m, pinned: now.pinnedMarks.includes(m.url) })) };
+  const d = { ...now, side: 'browser', screens: known.screens, canAdd: known.canAdd, canMute: known.canMute, update: known.update, extensions: known.extensions.map((x) => x.id), marks: known.marks.map((m) => ({ ...m, pinned: now.pinnedMarks.includes(m.url) })) };
   const f = fit(d, wide), on = (yes, ...of) => (yes ? of : []);
   // In a wide window the spare room is left out, or the icons would be too small to read.
   let width = wide;

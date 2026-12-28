@@ -1,7 +1,7 @@
 {
   "name": "perch",
   "productName": "Perch",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "private": true,
   "description": "A bare Chromium window that floats above everything",
   "main": "app/main.js",

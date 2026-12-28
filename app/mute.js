@@ -34,4 +34,7 @@ function set(on, changed, failed) {
   child.on('error', (e) => gone(e.message));
   child.on('close', () => gone(said.trim()));
 }
-module.exports = { set, isOn: () => !!helper };
+// Macs can only do this since macOS 14.2. Tests set PERCH_MACOS to act older.
+const [major, minor] = (process.env.PERCH_MACOS || process.getSystemVersion()).split('.').map(Number);
+const possible = process.platform !== 'darwin' || major > 14 || (major === 14 && minor >= 2);
+module.exports = { possible, set, isOn: () => !!helper };

@@ -7,6 +7,7 @@ Perch is a small browser for Mac and Windows that sits on top of all your other 
 even full-screen apps. Put on a game, a stream or a video and keep working underneath.
 
 [![Download for Mac](https://img.shields.io/github/v/release/salmonroe17/perch?style=for-the-badge&label=Download%20for%20Mac&color=6a2be0&cacheSeconds=300)](https://github.com/salmonroe17/perch/releases/latest/download/Perch-Mac.zip)
+[![Download for older Macs](https://img.shields.io/github/v/release/salmonroe17/perch?style=for-the-badge&label=Download%20for%20Intel%20Macs&color=6a2be0&cacheSeconds=300)](https://github.com/salmonroe17/perch/releases/latest/download/Perch-Mac-Intel.zip)
 [![Download for Windows](https://img.shields.io/github/v/release/salmonroe17/perch?style=for-the-badge&label=Download%20for%20Windows&color=6a2be0&cacheSeconds=300)](https://github.com/salmonroe17/perch/releases/latest/download/Perch-Windows.zip)
 
 ![A six-panel comic. Someone asks their AI to build something and waits. They put a game on, but it vanishes behind other windows with every click, and they miss the big shot. Then they get Perch: the game stays on top, and four games fit at once. When the AI says it's done, they answer: after overtime.](docs/images/comic.png)
@@ -103,6 +104,12 @@ ones you don't use.
 Applications folder. The first time, macOS says it can't check the app. Open
 System Settings > Privacy & Security, scroll down and choose **Open Anyway**.
 
+**Older Macs** (Intel chip, macOS 12 or later, which covers most Macs from 2016 to 2020): use the
+Intel download, and move Perch to your Applications folder. The first time, right-click it and choose
+**Open**, then **Open** again; on macOS 15 or later, use **Open Anyway** as above. Muting other apps
+needs macOS 14.2, so that button is missing on older versions. This version runs on an older
+Chromium, which will stop getting security fixes.
+
 **Windows** (64-bit Windows 10 or 11): right-click the zip, choose **Extract All**,
 then open `Perch.exe` in the folder. If Windows warns you, choose **More info**,
 then **Run anyway**.
@@ -124,7 +131,7 @@ git clone https://github.com/salmonroe17/perch.git
 cd perch
 ```
 
-On a Mac, run `./build.sh`, which puts Perch in `~/Applications`. On Windows, run
+On a Mac, run `./build.sh`, which puts Perch in `~/Applications` (`./build.sh intel` builds the version for Intel Macs). On Windows, run
 `powershell -ExecutionPolicy Bypass -File build.ps1`, which adds it to the Start menu.
 
 ## First launch
