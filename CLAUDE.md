@@ -69,6 +69,7 @@ that YouTube still plays, live and not.
   code that answers a page's events must use its own pane, not the selected one.
   A press selects a screen, never focus: pages can take that by themselves.
 - Messenger, YouTube and added sites are described in `sides.js`.
+- `ping.js` times opening a connection to 1.1.1.1, only while Perch can be seen.
 - A suspended page is swapped for an empty one, which has no process (`asleep` in `main.js`).
   Use `addressOf` and `focusFront`, as an empty page has no address and hears no keys.
 - No Widevine: copy-protected streams don't play (checked December 2026).
@@ -77,7 +78,13 @@ that YouTube still plays, live and not.
 - The sidebar is drawn in `strip.html` itself (`sidebar.js`), so it costs no
   process. `scores.js` gets the scores from ESPN's free, undocumented scoreboard.
 - `update.js` asks GitHub for the newest release at launch and every six hours.
-  Perch can't replace itself: that needs a paid Apple certificate.
+  `swap.js` then puts the new one in this one's place, if it is exactly the file whose
+  fingerprint GitHub lists. It isn't marked as from the internet, so macOS doesn't ask;
+  a first download always is, which only a paid Apple certificate would change.
+  `dev/update-test.mjs` checks this on a built app. If it fails, or as set in Settings,
+  the zip goes to Downloads.
+- Full-screen video covers the display (`filmed` in `main.js`), above the menu bar.
+- A page can close itself, which destroys its view; `outlive` suspends it instead.
 - Raise Electron's version in `package.json` now and then for security fixes,
   then run `./build.sh setup`.
 

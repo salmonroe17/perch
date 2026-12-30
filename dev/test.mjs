@@ -96,12 +96,12 @@ fs.writeFileSync(path.join(data, 'window.json'), JSON.stringify({ url: base + '/
 const launch = () => _electron.launch({ executablePath: require(path.join(root, 'node_modules/electron')), args: [root, '--host-resolver-rules=MAP site.example 127.0.0.1, MAP tube.example 127.0.0.1, MAP accounts.example 127.0.0.1'], env: { ...process.env, PERCH_DATA: data, PERCH_SIGNIN: 'accounts.example', PERCH_MESSENGER: base + '/messages/', PERCH_SCORES: base + '/scores/', PERCH_UPDATES: base + '/updates', PERCH_YOUTUBE: base.replace('127.0.0.1', 'tube.example') + '/tube' } });
 let app = await launch();
 // Runs fn with { wc: page contents, box, win } in the app's main process.
-const main = (fn, arg) => app.evaluate(({ BrowserWindow, webContents, app, globalShortcut }, [src, arg]) => {
+const main = (fn, arg) => app.evaluate(({ BrowserWindow, webContents, app, globalShortcut, screen }, [src, arg]) => {
   const win = BrowserWindow.getAllWindows().filter((w) => w.contentView.children.length > 0).at(-1);
   const views = win.contentView.children.filter((v) => v.webContents && v.webContents !== win.webContents);
   const box = views.find((v) => v.webContents.getURL().endsWith('/box.html'));
   const page = views.find((v) => v !== box && !/\/messages\/$|tube\.example/.test(v.webContents.getURL()));
-  return (0, eval)('(' + src + ')')({ BrowserWindow, webContents, app, globalShortcut, win, page, box, wc: page.webContents }, arg);
+  return (0, eval)('(' + src + ')')({ BrowserWindow, webContents, app, globalShortcut, screen, win, page, box, wc: page.webContents }, arg);
 }, [fn.toString(), arg]);
 const url = () => main(({ wc }) => wc.getURL());
 const press = (where, keyCode, modifiers = []) => main(({ wc, box }, a) => {
@@ -212,13 +212,16 @@ try {
   await until(() => main(({ box }) => !box?.getVisible()), 'box closed');
   ok('Cmd+F finds, Esc closes');
 
+  const small = await main(({ win }) => win.getBounds());
   await js("document.getElementById('full').click()");
-  await until(() => main(({ page }) => page.getBounds().y === 0), 'full screen');
-  await wait(500);
-  assert.equal((await main(({ win }) => win.getBounds())).width, 520);
-  await js('document.exitFullscreen()');
+  const whole = () => main(({ win, page, screen }) => { const d = screen.getDisplayMatching(win.getBounds()).bounds, b = win.getBounds(), p = page.getBounds(); return b.width === d.width && b.height === d.height && p.x === 0 && p.y === 0 && p.width === d.width && p.height === d.height; });
+  await until(whole, 'full-screen video covers the display');
+  await wait(1000);
+  assert.ok(await whole());
+  await press('page', 'Escape');
   await until(() => main(({ page }) => page.getBounds().y === 64), 'leaving full screen');
-  ok('full-screen content stays inside the window');
+  await until(async () => JSON.stringify(await main(({ win }) => win.getBounds())) === JSON.stringify(small), 'its old size');
+  ok('full-screen video covers the display, and Esc brings the window back');
 
   const windows = () => main(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
   const other = base.replace('127.0.0.1', 'site.example');

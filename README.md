@@ -79,9 +79,10 @@ Jump between the browser, Messenger, YouTube and Twitch with one click. **Make i
 in Settings, then Sites: add any website, pick its icon, change the order, or hide the
 ones you don't use. You can also give any of them an address bar there.
 
-**Right-click** one to mute it, or to suspend it: its page unloads to free up memory, and
-comes back where it was when you click it. The number beside the arrow at the top right is
-how much memory Perch is using.
+**Right-click** one to change its address, mute it, or suspend it: its page unloads to free up
+memory, and comes back where it was when you click it. The numbers beside the arrow at the top
+right are how fast your internet answers (the ping, where lower is better) and how much memory
+Perch is using. Either can be hidden in Settings.
 
 <p>
   <img src="docs/images/messenger.png" width="48%" alt="Messenger in Perch, at Facebook's sign-in page">
@@ -119,8 +120,10 @@ then open `Perch.exe` in the folder. If Windows warns you, choose **More info**,
 then **Run anyway**.
 
 These warnings appear because Perch isn't signed with a paid developer certificate.
-When a newer version is out, a download button appears on the toolbar. Press it, quit Perch,
-then replace it with the new download. Your settings are kept.
+You only see them the first time. When a newer version is out, a button appears on the toolbar:
+press it, and Perch updates itself and opens again, with your settings kept. If you'd rather
+install updates yourself, choose that in Settings. (Versions before 1.4.0 can't update themselves,
+so replace those with a new download once.)
 
 On Windows, use Ctrl wherever a Mac shortcut uses Cmd. Some games that take over
 the whole screen may still cover Perch; running them in borderless mode helps.

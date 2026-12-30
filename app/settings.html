@@ -45,6 +45,7 @@
   #sample .top { gap: 8px; padding: 0 14px; height: 16px; }
   #sample .top i { width: 12px; height: 12px; border-radius: 50%; }
   #sample .top span { margin-left: auto; font-size: 11px; opacity: .75; }
+  #sample .top svg { width: 12px; height: 12px; margin-right: 3px; vertical-align: -2px; }
   #sample .top.tall { height: 28px; }
   #sample b { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 6px; }
   #sample img { width: 16px; height: 16px; }
@@ -109,6 +110,15 @@
     <h2 id="start-title">When Perch opens, show</h2>
     <label><input type="radio" name="start" value="last"> The last page I was on</label>
     <label><input type="radio" name="start" value="home"> My home page</label>
+  </section>
+  <section>
+    <h2>Full-screen video</h2>
+    <label><input type="checkbox" id="video-in-window"> Keep it inside Perch’s window</label>
+  </section>
+  <section role="radiogroup" aria-labelledby="updates-title">
+    <h2 id="updates-title">Updates</h2>
+    <label><input type="radio" name="updates" value="auto"> Install with one click</label>
+    <label><input type="radio" name="updates" value="hand"> Download only, and I’ll install it myself</label>
   </section>
 </div>
 <div role="tabpanel" id="theme" aria-labelledby="tab-theme" hidden>

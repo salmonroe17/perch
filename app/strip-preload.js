@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('perch', {
   onDraw: (fn) => ipcRenderer.on('draw', (_e, data) => fn(data)),
   onBlanks: (fn) => ipcRenderer.on('blanks', (_e, list) => fn(list)),
   onMemory: (fn) => ipcRenderer.on('memory', (_e, text) => fn(text)),
+  onPing: (fn) => ipcRenderer.on('ping', (_e, text) => fn(text)),
   onType: (fn) => ipcRenderer.on('type', () => fn()),
   onPick: (fn) => ipcRenderer.on('pick', (_e, item) => fn(item)),
   onMenuClosed: (fn) => ipcRenderer.on('menu-closed', () => fn()),

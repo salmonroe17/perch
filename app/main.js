@@ -7,6 +7,7 @@ const adblock = require('./adblock');
 const appicon = require('./appicon');
 const mute = require('./mute');
 const memory = require('./memory');
+const ping = require('./ping');
 const chat = require('./chat');
 const downloads = require('./downloads');
 const extensions = require('./extensions');
@@ -16,6 +17,7 @@ const signin = require('./signin');
 const scores = require('./scores');
 const sides = require('./sides');
 const { THEMES, themeOf } = require('./themes');
+const install = require('./swap');
 const update = require('./update');
 const unread = require('./unread');
 
@@ -31,7 +33,7 @@ const SLIDE = 220; // milliseconds; strip.html uses the same
 const MAX_BOOKMARKS = 40;
 const MAX_PINNED = 3; // bookmarks on the toolbar itself; the rest are in its dropdown
 const ACTIONS = ['screens', 'reload', 'home', 'pin', 'sidebar', 'mute', 'ads', 'popups', 'chat', 'history', 'incognito']; // buttons that can move into a dropdown
-const HIDEABLE = ['messenger', 'youtube', 'back', 'forward', 'url', ...ACTIONS, 'bookmarks', 'add', 'update', 'settings', 'memory'];
+const HIDEABLE = ['messenger', 'youtube', 'back', 'forward', 'url', ...ACTIONS, 'bookmarks', 'add', 'update', 'settings', 'ping', 'memory'];
 const ADDED = /^(ext:[a-p]{32}|site-[a-z0-9]{1,16})$/; // extensions and added sites are placed like the other buttons
 const placedIn = (list, known) => (Array.isArray(list) ? [...known.filter((id) => list.includes(id)), ...new Set(list.filter((id) => ADDED.test(id)))] : []);
 const BOX = { width: 584, height: 68 };
@@ -73,7 +75,7 @@ function writeState() {
   try { fs.writeFileSync(statePath(), JSON.stringify(state)); } catch (e) { console.error(e); }
 }
 // Covers the whole display. A Mac's own full screen would lose the floating.
-const isFilled = (win) => (MAC ? win.isSimpleFullScreen() : win.isMaximized());
+const isFilled = (win) => (MAC ? win.isSimpleFullScreen() : win.isMaximized() || win.isFullScreen());
 function fill(shell) {
   const { win } = shell, on = !isFilled(win);
   if (MAC) win.setSimpleFullScreen(on);
@@ -82,6 +84,39 @@ function fill(shell) {
   if (!on) { shell.risen = false; float(win); if (shell.tip) float(shell.tip); }
   shell.layout();
   shell.draw();
+}
+// Full-screen video covers the display, or as set in Settings only its own screen.
+function filmed(pane, on) {
+  const { shell } = pane;
+  if (shell.win.isDestroyed()) return;
+  pane.full = on;
+  if (on && !state.videoInWindow) {
+    select(shell, pane);
+    shell.film = pane;
+    if (!covers(shell.win)) { cover(shell.win, true); shell.grown = true; }
+    rise(shell, true);
+  }
+  endFilm(shell);
+  shell.layout();
+  shell.draw();
+}
+// Once the video has left full screen, or something else took its place.
+function endFilm(shell) {
+  const { film } = shell;
+  if (!film || (film.full && film === shell.pane)) return;
+  shell.film = null;
+  film.full = false;
+  for (const { webContents: wc } of viewsOf(film)) if (wc && !asleep.has(wc)) wc.executeJavaScript('document.fullscreenElement && document.exitFullscreen(); 0').catch(() => {});
+  if (shell.grown) cover(shell.win, false);
+  rise(shell, false);
+  shell.grown = false;
+}
+const covers = (win) => (MAC ? win.isSimpleFullScreen() : win.isFullScreen());
+function cover(win, on) {
+  if (MAC) return win.setSimpleFullScreen(on);
+  if (on) win.setFullScreenable(true); // otherwise off, or a page could do this by itself
+  win.setFullScreen(on);
+  if (!on) win.setFullScreenable(false);
 }
 function remember(shell) {
   if (shell !== last || shell.win.isDestroyed()) return;
@@ -120,7 +155,7 @@ function float(win) {
 // the toolbar, and only then, so that dialogs are never left behind it.
 function rise(shell, on) {
   if (!MAC || shell.win.isDestroyed()) return;
-  on = !!on && isFilled(shell.win);
+  on = isFilled(shell.win) && (!!on || (!!shell.film && onTop())); // a video covering the display keeps the menu bar off it
   if (on === !!shell.risen) return;
   shell.risen = on;
   for (const w of [shell.win, shell.tip]) {
@@ -142,13 +177,13 @@ function lock(wc) {
 // Messenger, YouTube and so on. One is selected: the toolbar and the shortcuts act
 // on it, so for them a window's page, side and so on are that screen's.
 function newShell(win, ses) {
-  return { win, panes: [], at: 0, big: false /* the selected screen fills the window */, held: null /* the screen that keeps the sound */, spare: [] /* what closed screens showed */,
+  return { win, panes: [], at: 0, big: false /* the selected screen fills the window */, held: null /* the screen that keeps the sound */, film: null /* the one whose video covers the display */, grown: false /* and the window grew for it */, spare: [] /* what closed screens showed */,
     private: ses, box: null, menu: null, top: null,
     get pane() { return this.panes[this.at]; },
     get page() { return this.pane.page; },
     get sides() { return this.pane.sides; },
     get side() { return this.pane.side; },
-    get alone() { return this.panes.length === 1 || this.big; }, // one screen has the whole window
+    get alone() { return this.panes.length === 1 || this.big || !!this.film; }, // one screen has the whole window
     get full() { return this.alone && this.pane.full; } };
 }
 const newPane = (shell, entry) => ({ shell, entry, page: null, sides: {}, side: 'browser', full: false, theme: null, icon: null, before: null });
@@ -184,6 +219,7 @@ function muteSite(id) {
 }
 // After the screens, or which is selected, change.
 function settle(shell) {
+  endFilm(shell);
   shell.layout();
   hush(shell);
   selectFront(shell);
@@ -307,10 +343,27 @@ function newPage(pane) {
   };
   wc.on('did-navigate', (_e, url) => arrived(url)); // its title comes later
   wc.on('did-navigate-in-page', (_e, url, isMain) => { if (isMain) arrived(url, wc.getTitle()); });
-  // Full-screen video fills its own screen rather than the whole display.
-  wc.on('enter-html-full-screen', () => { if (pane.page === page) { pane.full = true; shell.layout(); } });
-  wc.on('leave-html-full-screen', () => { if (pane.page === page) { pane.full = false; shell.layout(); } });
+  wc.on('enter-html-full-screen', () => { if (pane.page === page) filmed(pane, true); });
+  wc.on('leave-html-full-screen', () => { if (pane.page === page) filmed(pane, false); });
+  outlive(page);
   wirePage(wc, win);
+}
+// A page can close itself (window.close), which would leave a screen without one.
+// It is suspended instead: a press loads it again.
+function outlive(view) {
+  const wc = view.webContents;
+  let was = {};
+  for (const e of ['did-navigate', 'did-navigate-in-page', 'page-title-updated']) wc.on(e, () => { if (!asleep.has(wc)) was = { url: addressOf(wc), title: wc.getTitle() }; });
+  wc.once('destroyed', () => {
+    for (const shell of shells) for (const pane of shell.panes) {
+      const id = ['browser', ...Object.keys(pane.sides)].find((k) => viewOf(pane, k) === view);
+      if (!id || shell.win.isDestroyed()) continue; // one Perch closed has already left its screen
+      if (id === 'browser') newPage(pane); else pane.sides[id] = newSide(pane, sides.open(siteOf(id)), null, true);
+      asleep.set(viewOf(pane, id).webContents, { title: was.title, url: was.url || home() });
+      if (pane.side === id) pane.full = false;
+      settle(shell);
+    }
+  });
 }
 
 // Incognito: one session, shared by private windows, that lives only in memory.
@@ -419,7 +472,7 @@ const hasMessenger = () => [...shells].some((s) => s.panes.some((p) => p.sides.m
 async function listenForMessages() {
   if (isHidden('messenger') || hasMessenger() || !(await sides.messenger.signedIn(session.defaultSession.cookies))) return;
   const shell = last;
-  if (shell && !shell.win.isDestroyed() && !hasMessenger()) { shell.sides.messenger = newSide(shell.pane, sides.messenger); hush(shell); }
+  if (shell && !shell.win.isDestroyed() && !hasMessenger()) { shell.sides.messenger = newSide(shell.pane, sides.open(siteOf('messenger'))); hush(shell); }
 }
 const goFrom = new WeakMap(); // sends a page beside the browser to an address typed for it
 function newSide(pane, site, url, empty) {
@@ -430,6 +483,7 @@ function newSide(pane, site, url, empty) {
   view.setBounds(front(pane).getBounds());
   shell.win.contentView.addChildView(view);
   if (shell.box) shell.win.contentView.addChildView(shell.box); // back on top
+  outlive(view);
   wirePage(wc, shell.win);
   selectFront(shell, wc);
   if (site.isNew) unread.watch(wc, site.isNew, redraw); // a red dot on the switch, in every window
@@ -467,8 +521,8 @@ function newSide(pane, site, url, empty) {
   wc.on('dom-ready', () => { if (is(site.styled, wc.getURL())) wc.insertCSS(site.css).catch(() => {}); });
   wireChat(shell, wc);
   wc.on('page-title-updated', () => { if (shell.panes.length > 1) shell.draw(); });
-  wc.on('enter-html-full-screen', () => { own().full = true; shell.layout(); });
-  wc.on('leave-html-full-screen', () => { own().full = false; shell.layout(); });
+  wc.on('enter-html-full-screen', () => filmed(own(), true));
+  wc.on('leave-html-full-screen', () => filmed(own(), false));
   if (!empty) wc.loadURL(is(site.belongs, url) ? url : site.home).catch(() => {});
   return view;
 }
@@ -577,13 +631,13 @@ function openWindow(url, ses = null) {
   shell.draw = () => {
     if (win.isDestroyed()) return;
     win.webContents.send('draw', {
-      open: state.toolbar !== false, strip: stripHeight(), bar: toolbarHeight(), ads: state.blockAds !== false, muted, chatOff: chatOff(shell), onTop: onTop(), filled: isFilled(win), ...toolbarChoices(), theme: themeOf(state.theme)?.css || null, popupsBlocked: popupsBlocked(), tab: front(shell).webContents.id, side: shell.side, screens: shell.panes.length, at: shell.at, big: shell.big, heard: shell.panes.indexOf(heard(shell)), held: heard(shell) === shell.held, names: shell.panes.length > 1 ? shell.panes.map(titleOf) : [], siteKeys: MAC ? '\u2325\u2318' : 'Alt+', sites: sites(), unread: unread.any(), sidebarOn: !!state.sidebar, sidebar: !!state.sidebar && !shell.full, sidebarSide: sidebarSide(), scoresShut: scoresShut(), scores: scores.list(leagues()), update: { ...update.now, seen: update.now.version === state.updateSeen }, extensions: seenByExtensions(shell) ? extensions.ids() : [], incognito: !!shell.private, dark: shell.dark,
+      open: state.toolbar !== false, strip: stripHeight(), bar: toolbarHeight(), ads: state.blockAds !== false, muted, chatOff: chatOff(shell), onTop: onTop(), filled: isFilled(win), ...toolbarChoices(), theme: themeOf(state.theme)?.css || null, popupsBlocked: popupsBlocked(), tab: front(shell).webContents.id, side: shell.side, screens: shell.panes.length, at: shell.at, big: shell.big, heard: shell.panes.indexOf(heard(shell)), held: heard(shell) === shell.held, names: shell.panes.length > 1 ? shell.panes.map(titleOf) : [], siteKeys: MAC ? '\u2325\u2318' : 'Alt+', sites: sites(), unread: unread.any(), sidebarOn: !!state.sidebar, sidebar: !!state.sidebar && !shell.full, sidebarSide: sidebarSide(), scoresShut: scoresShut(), scores: scores.list(leagues()), update: { ...update.now, byHand: !!state.updateByHand || !install.possible, seen: update.now.version === state.updateSeen }, extensions: seenByExtensions(shell) ? extensions.ids() : [], incognito: !!shell.private, dark: shell.dark,
       address: addressOf(front(shell).webContents), mutedSites: sites().map((s) => s.id).filter(isMuted), asleepSites: sites().map((s) => s.id).filter((id) => asleep.has(viewOf(shell.pane, id)?.webContents)),
       canBack: front(shell).webContents.navigationHistory.canGoBack(), canForward: front(shell).webContents.navigationHistory.canGoForward(),
       marks: drawnMarks(), canAdd: bookmarks().length < MAX_BOOKMARKS,
     });
   };
-  win.webContents.on('did-finish-load', () => { shell.draw(); drawBlanks(true); if (memoryText) win.webContents.send('memory', memoryText); });
+  win.webContents.on('did-finish-load', () => { shell.draw(); drawBlanks(true); if (memoryText) win.webContents.send('memory', memoryText); if (pingText) win.webContents.send('ping', pingText); });
   const goHome = state.start === 'home', first = entries[0] || {};
   // One screen starts on the browser; several start as they were.
   addPane(shell, url ? { url } : { ...(count > 1 && !goHome ? first : {}), url: goHome ? null : state.url });
@@ -687,13 +741,13 @@ async function openBox(shell, mode, site) {
   shell.layout(); // over the selected screen
   box.setVisible(true);
   box.webContents.focus();
-  box.webContents.send('open', { mode, value: site ? site.url : mode === 'address' ? addressOf(shell.page.webContents) : '', hint: site && `New address for ${site.name}` });
+  box.webContents.send('open', { mode, value: site ? sides.open(site).home : mode === 'address' ? addressOf(shell.page.webContents) : '', hint: site && `New address for ${site.name}` });
 }
 // Without giving the keyboard back to the page.
 function hideBox(shell) {
   if (shell.menu) return closeBox(shell, true);
   if (!shell.box?.getVisible()) return;
-  front(shell).webContents.stopFindInPage('keepSelection');
+  front(shell).webContents?.stopFindInPage('keepSelection');
   shell.box.setVisible(false);
 }
 function closeBox(shell, leaveFocus) {
@@ -706,7 +760,7 @@ function closeBox(shell, leaveFocus) {
     if (!leaveFocus) focusFront(shell);
     return;
   }
-  front(shell).webContents.stopFindInPage('keepSelection');
+  front(shell).webContents?.stopFindInPage('keepSelection');
   shell.box?.setVisible(false);
   focusFront(shell);
 }
@@ -715,7 +769,7 @@ ipcMain.on('go', (e, text) => {
   const shell = fromBox(e);
   if (shell?.changing && !shell.menu) {
     if (changeAddress(shell, shell.changing.id, String(text))) return;
-    return shell.box.webContents.send('open', { mode: 'site', value: '', hint: 'That isn\u2019t a web address. Try something like reddit.com' });
+    return shell.box.webContents.send('open', { mode: 'site', value: '', hint: toSite(String(text)) ? `The switch holds up to ${sides.MOST}. Remove one first.` : 'That isn\u2019t a web address. Try something like reddit.com' });
   }
   const url = shell && toUrl(String(text));
   if (!url) return;
@@ -750,7 +804,7 @@ const drawnMarks = () => bookmarks().map((b) => ({ url: b.url, title: b.title, i
 const unpinned = () => placedIn(state.unpinned, ACTIONS);
 const hidden = () => placedIn(state.hidden, HIDEABLE);
 const isHidden = (id) => hidden().includes(id);
-const toolbarChoices = () => ({ canMute: mute.possible, unpinned: unpinned(), hidden: hidden(), groupActions: !!state.groupActions, groupMarks: state.groupMarks !== false, windowButtons: state.windowButtons !== false, twoRows: !!state.twoRows });
+const toolbarChoices = () => ({ canMute: mute.possible, unpinned: unpinned(), hidden: hidden(), groupActions: !!state.groupActions, groupMarks: state.groupMarks !== false, windowButtons: state.windowButtons !== false, twoRows: !!state.twoRows, videoInWindow: !!state.videoInWindow, updateByHand: !!state.updateByHand });
 const redraw = () => { for (const s of shells) { s.layout(true); s.draw(); } drawSettings(); };
 function change(values) {
   Object.assign(state, values);
@@ -837,7 +891,7 @@ strip('scores-open', (_shell, id) => { change({ scoresShut: scoresShut().include
 strip('dot-menu', (shell, id) => Menu.buildFromTemplate([{ label: 'Mark as Read', click: () => {
   if (id === 'update') change({ updateSeen: update.now.version });
 } }]).popup({ window: shell.win }));
-strip('update', () => update.download(drawAll));
+strip('update', () => update.download(drawAll, !!state.updateByHand));
 strip('scores-refresh', (_shell, id) => scores.load(id, drawAll));
 strip('minimize', (shell) => shell.win.minimize());
 strip('fill', fill);
@@ -850,8 +904,7 @@ strip('side-menu', (shell, id) => {
   const pane = id === 'messenger' ? shell.panes.find((p) => p.sides.messenger) : shell.pane, view = pane && viewOf(pane, id), sep = { type: 'separator' };
   Menu.buildFromTemplate([
     ...(id === 'messenger' && unread.any() ? [{ label: 'Mark as Read', click: () => unread.markRead(redraw) }, sep] : []),
-    ...(id === 'browser' ? [{ label: 'Change Address\u2026', click: () => { show(shell, id); openBox(shell, 'address'); } }] : []),
-    ...(site.url ? [{ label: 'Change Address\u2026', click: () => openBox(shell, 'site', site) }] : []), // Messenger and YouTube have their own
+    { label: 'Change Address\u2026', click: () => { if (id !== 'browser') return openBox(shell, 'site', site); show(shell, id); openBox(shell, 'address'); } },
     { label: 'Mute', type: 'checkbox', checked: isMuted(id), click: () => muteSite(id) },
     asleep.has(view?.webContents) ? { label: 'Load Again', click: () => wake(view.webContents) } : { label: 'Suspend', enabled: canSuspend(view), click: () => { if (shell.panes.includes(pane)) suspend(pane, id); } },
     ...(id === 'browser' ? [] : [sep, { label: 'Hide', click: () => { change({ hidden: [...hidden(), id] }); tidySites(); } }]),
@@ -944,12 +997,21 @@ strip('mark-menu', (shell, i) => {
   if (mark) Menu.buildFromTemplate([{ label: 'Copy Link', click: () => clipboard.writeText(mark.url) }, { label: 'Remove Bookmark', click: () => removeBookmark(mark) }]).popup({ window: shell.win });
 });
 
-// ---------- memory ----------
+// ---------- memory and internet speed ----------
 
 let memoryText = '';
-// While it can be seen.
+let pingText = '';
+// While they can be seen.
+const lookedAt = (id) => !isHidden(id) && [...shells].some(({ win }) => win.isVisible() && !win.isMinimized());
+function measurePing() {
+  if (lookedAt('ping')) ping.ask((text) => {
+    if (text === pingText) return;
+    pingText = text;
+    for (const { win } of shells) if (!win.isDestroyed()) win.webContents.send('ping', text);
+  });
+}
 function countMemory() {
-  if (isHidden('memory') || ![...shells].some(({ win }) => win.isVisible() && !win.isMinimized())) return;
+  if (!lookedAt('memory')) return;
   memory.ask((bytes) => {
     if (memory.text(bytes) === memoryText) return;
     memoryText = memory.text(bytes);
@@ -968,7 +1030,7 @@ function siteColor(shell) {
 }
 function drawSettings() {
   settings?.webContents.send('draw', { home: home(), start: state.start === 'home' ? 'home' : 'last', theme: themeOf(state.theme)?.id || 'site', themes: THEMES, icon: appicon.idOf(state.icon), icons: appicon.list(), ...toolbarChoices(), screens: last?.panes.length || 1, maxPinned: MAX_PINNED, marks: drawnMarks(), extensions: extensions.list(), sites: sites(), maxSites: sides.MOST, leagues: leagues(), allLeagues: scores.LEAGUES.map(({ id, name }) => ({ id, name })), sidebarSide: sidebarSide(),
-    width: last ? last.win.getContentSize()[0] : 700, site: siteColor(last), canAdd: bookmarks().length < MAX_BOOKMARKS, update: update.now, memory: memoryText }); // for the preview
+    width: last ? last.win.getContentSize()[0] : 700, site: siteColor(last), canAdd: bookmarks().length < MAX_BOOKMARKS, update: update.now, memory: memoryText, ping: pingText }); // for the preview
 }
 function openSettings() {
   if (settings) return settings.show();
@@ -998,12 +1060,25 @@ function tidySites() {
   }
   buildMenu(); // it names the sites
 }
+// Another site in Messenger's or YouTube's place. The old one is only hidden, so
+// Settings can bring it back.
+function replaceSite(shell, id, url) {
+  if (sites().length >= sides.MOST) return false;
+  closeBox(shell);
+  const site = { id: 'site-' + Math.random().toString(36).slice(2, 10), name: sides.nameFor(url), icon: 'globe', url };
+  change({ sites: sites().flatMap((s) => (s.id === id ? [site, s] : [s])), hidden: [...hidden(), id] });
+  tidySites();
+  show(shell, site.id);
+  return true;
+}
 // An added site keeps its place, and a name or icon of the person's own.
 function changeAddress(shell, id, text) {
   const url = toSite(text), old = siteOf(id);
   if (!url || !old) return false;
+  if (!old.url && !sides.isOwn(id, url)) return replaceSite(shell, id, url);
   closeBox(shell);
-  change({ sites: sites().map((s) => (s.id !== id ? s : { ...s, url, name: s.name === sides.nameFor(old.url) ? sides.nameFor(url) : s.name, icon: s.icon.endsWith('-logo') ? 'globe' : s.icon })) });
+  if (!old.url) change({ sites: sites().map((s) => (s.id === id ? { ...s, start: url } : s)) });
+  else change({ sites: sites().map((s) => (s.id !== id ? s : { ...s, url, name: s.name === sides.nameFor(old.url) ? sides.nameFor(url) : s.name, icon: s.icon.endsWith('-logo') ? 'globe' : s.icon })) });
   for (const s of shells) for (const p of s.panes) if (p.sides[id]) {
     const shown = p.side === id;
     dropSide(p, id);
@@ -1019,7 +1094,7 @@ ipcMain.handle('apply-settings', (e, v) => {
   const url = toSite(String(v.home));
   if (!url) return null;
   change({ home: url, start: v.start === 'home' ? 'home' : 'last', theme: themeOf(v.theme)?.id || 'site', icon: appicon.idOf(v.icon),
-    unpinned: placedIn(v.unpinned, ACTIONS), hidden: placedIn(v.hidden, HIDEABLE), groupActions: !!v.groupActions, groupMarks: v.groupMarks !== false, windowButtons: v.windowButtons !== false, twoRows: !!v.twoRows,
+    unpinned: placedIn(v.unpinned, ACTIONS), hidden: placedIn(v.hidden, HIDEABLE), groupActions: !!v.groupActions, groupMarks: v.groupMarks !== false, windowButtons: v.windowButtons !== false, twoRows: !!v.twoRows, videoInWindow: !!v.videoInWindow, updateByHand: !!v.updateByHand,
     sites: sides.list(v.sites), leagues: scores.known(Array.isArray(v.leagues) ? v.leagues : []), sidebarSide: String(v.sidebarSide),
     bookmarks: bookmarks().map((b) => Object.assign(b, { pinned: !!v.pinnedMarks?.includes(b.url) })) });
   appicon.use(state.icon, BrowserWindow.getAllWindows());
@@ -1285,6 +1360,9 @@ app.whenReady().then(async () => {
   keepScores();
   countMemory();
   setInterval(countMemory, 2000);
+  measurePing();
+  setInterval(measurePing, 3000);
+  install.tidy();
   update.check(drawAll);
   setInterval(() => update.check(drawAll), 6 * 60 * 60 * 1000);
   setTimeout(() => listenForMessages().catch(console.error), 4000); // after the page has had its start

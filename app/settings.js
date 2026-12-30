@@ -5,7 +5,7 @@ const ITEMS = [['screens', 'Screens', 'grid-four', true], ['back', 'Back', 'arro
   ['home', 'Home', 'house', true], ['url', 'Browser\u2019s address', 'globe'], ['pin', 'Float on top', 'push-pin-fill', true], ['sidebar', 'Sidebar', 'sidebar-simple', true], ['mute', 'Mute other apps', 'headphones', true],
   ['ads', 'Ad blocker', 'shield-check', true], ['popups', 'Pop-up blocker', 'prohibit', true], ['chat', 'Hide chat', 'chat-circle', true],
   ['history', 'History', 'clock-counter-clockwise', true], ['incognito', 'Incognito', 'detective', true],
-  ['bookmarks', 'Bookmarks', 'bookmarks-simple'], ['add', 'Add bookmark', 'plus'], ['update', 'New version', 'download-simple'], ['settings', 'Settings', 'gear-six'], ['memory', 'Memory used', 'memory']];
+  ['bookmarks', 'Bookmarks', 'bookmarks-simple'], ['add', 'Add bookmark', 'plus'], ['update', 'New version', 'download-simple'], ['settings', 'Settings', 'gear-six'], ['ping', 'Internet speed (ping)', 'wifi-high'], ['memory', 'Memory used', 'memory']];
 const PLACES = [['bar', 'Toolbar'], ['menu', 'Dropdown'], ['off', 'Hidden']];
 let items = ITEMS; // with the extensions, once they are known
 function drawItems(extensions) {
@@ -65,7 +65,7 @@ perch.onDraw((d) => {
   maxPinned = d.maxPinned;
   known = d;
   wide = d.width;
-  saved = { home: d.home, start: d.start, theme: d.theme, icon: d.icon, unpinned: d.unpinned, hidden: d.hidden, groupActions: d.groupActions, groupMarks: d.groupMarks, windowButtons: d.windowButtons, twoRows: d.twoRows, sites: d.sites, leagues: d.leagues, sidebarSide: d.sidebarSide,
+  saved = { home: d.home, start: d.start, theme: d.theme, icon: d.icon, unpinned: d.unpinned, hidden: d.hidden, groupActions: d.groupActions, groupMarks: d.groupMarks, windowButtons: d.windowButtons, twoRows: d.twoRows, videoInWindow: d.videoInWindow, updateByHand: d.updateByHand, sites: d.sites, leagues: d.leagues, sidebarSide: d.sidebarSide,
     pinnedMarks: d.marks.filter((m) => m.pinned).map((m) => m.url) };
   drawItems(d.extensions);
   saved.hidden = [...items.map(([id]) => id), ...d.sites.map((s) => s.id)].filter((id) => d.hidden.includes(id));
@@ -209,7 +209,7 @@ function drawIcons(list) {
 const picked = (name) => document.querySelector(`[name="${name}"]:checked`)?.value;
 const boxes = (list, on) => [...document.querySelectorAll(`#${list} input`)].filter((b) => b.checked === on).map((b) => b.value);
 const current = () => ({ home: $('home').value, start: picked('start'), theme: picked('theme'), icon: picked('icon'), unpinned: placed('menu'), hidden: [...placed('off'), ...picks.filter((s) => off.has(s.id)).map((s) => s.id)],
-  groupActions: $('group-actions').checked, groupMarks: $('group-marks').checked, windowButtons: $('window-buttons').checked, twoRows: $('two-rows').checked, pinnedMarks: boxes('marks', true),
+  groupActions: $('group-actions').checked, groupMarks: $('group-marks').checked, windowButtons: $('window-buttons').checked, twoRows: $('two-rows').checked, videoInWindow: $('video-in-window').checked, updateByHand: picked('updates') === 'hand', pinnedMarks: boxes('marks', true),
   sites: picks, leagues: boxes('sports', true), sidebarSide: picked('sidebar-side') });
 const changed = () => Object.entries(current()).some(([k, v]) => JSON.stringify(v) !== JSON.stringify(saved[k]));
 function fill() {
@@ -223,6 +223,8 @@ function fill() {
   $('group-marks').checked = saved.groupMarks;
   $('window-buttons').checked = saved.windowButtons;
   $('two-rows').checked = saved.twoRows;
+  $('video-in-window').checked = saved.videoInWindow;
+  document.querySelector(`[name=updates][value=${saved.updateByHand ? 'hand' : 'auto'}]`).checked = true;
   document.querySelector(`[name=sidebar-side][value=${saved.sidebarSide}]`).checked = true;
   for (const b of document.querySelectorAll('#sports input')) b.checked = saved.leagues.includes(b.value);
   picks = saved.sites.map((s) => ({ ...s }));
@@ -264,7 +266,7 @@ function drawPreview() {
   const rest = [...acts(false), ...['sidebar'].filter((id) => f.acts.includes(id)).map(button), /* last of them, as in strip.html */ ...extensionsAt(d, 'bar').map((id) => glyph('puzzle-piece', known.extensions.find((x) => x.id === id).icon)), ...on(f.more, glyph('dots-three')),
     ...on(f.line, has('div', 'line')), ...f.marks.map((i) => glyph('globe', d.marks[i].icon)), ...on(f.moreMarks, glyph('bookmarks-simple')), ...on(f.add, glyph('plus')),
     ...on(now.twoRows, has('div', 'gap')), ...['update', 'settings'].filter((id) => f.places[id]).map(button)];
-  const top = has('div', now.windowButtons ? 'top tall' : 'top', ...on(now.windowButtons, ...['#ff5f57', '#febc2e', '#28c840'].map((c) => { const i = has('i', ''); i.style.background = c; return i; })), ...on(!now.hidden.includes('memory'), has('span', '', known.memory)));
+  const top = has('div', now.windowButtons ? 'top tall' : 'top', ...on(now.windowButtons, ...['#ff5f57', '#febc2e', '#28c840'].map((c) => { const i = has('i', ''); i.style.background = c; return i; })), has('span', '', ...['ping', 'memory'].filter((id) => known[id] && !now.hidden.includes(id)).flatMap((id, i) => [...on(i, ' · '), glyph(ITEMS.find((x) => x[0] === id)[2]).firstChild, known[id]])));
   const sample = $('sample');
   sample.replaceChildren(top, ...(now.twoRows ? [has('div', '', ...start), has('div', '', ...rest)] : [has('div', '', ...start, ...rest)]));
   sample.style.cssText = `width: ${width}px; zoom: ${Math.min(1, $('preview').clientWidth / width)}`;

@@ -113,7 +113,12 @@ let address = '';
 let was = innerWidth;
 addEventListener('resize', () => { if (drawn && innerWidth !== was) { was = innerWidth; draw(drawn); } });
 perch.onDraw(draw);
-perch.onMemory((text) => { $('memory-used').textContent = text; });
+// Out of sight until there is a number.
+const stats = { memory: $('memory-used'), ping: $('ping-now') };
+const drawStats = () => { for (const [id, el] of Object.entries(stats)) el.hidden = !el.textContent || !drawn || drawn.hidden.includes(id); };
+const setStat = (id) => (text) => { stats[id].querySelector('b').textContent = text; drawStats(); };
+perch.onMemory(setStat('memory'));
+perch.onPing(setStat('ping'));
 // Suspended pages, each until it is pressed.
 perch.onBlanks((list) => $('blanks').replaceChildren(...list.map(({ x, y, width, height, at, title }) => {
   const b = Object.assign(document.createElement('button'), { className: 'blank' });
@@ -143,7 +148,7 @@ function draw(d) {
   label($('fold'), d.open ? 'Hide toolbar' : 'Show toolbar');
   $('fold').setAttribute('aria-expanded', d.open);
   $('lights').hidden = !d.windowButtons;
-  $('memory-used').hidden = d.hidden.includes('memory');
+  drawStats();
   $('drag').style.height = d.strip + 'px';
   $('bar').classList.toggle('two', d.twoRows);
   document.body.classList.toggle('filled', d.filled);
@@ -221,11 +226,11 @@ function draw(d) {
   if (open) showMenu(open, true);
 }
 // A red dot until it is pressed, then filling from the left while it downloads.
-function drawUpdate({ version, state, done, seen }) {
+function drawUpdate({ version, state, done, seen, byHand }) {
   $('update').classList.toggle('new', state === 'new' && !seen);
   icon($('update'), state === 'ready' ? 'folder-open' : 'download-simple');
-  label($('update'), { new: `Download Perch ${version}`, busy: `Downloading Perch ${version}: ${done}%`,
-    ready: `Perch ${version} is in your Downloads`, failed: `Perch ${version} didn\u2019t download. Try again` }[state]);
+  label($('update'), { new: byHand ? `Download Perch ${version}` : `Update to Perch ${version} and restart`, busy: `Downloading Perch ${version}: ${done}%`,
+    opening: `Opening Perch ${version}`, ready: `Perch ${version} is in your Downloads`, failed: `Perch ${version} didn\u2019t download. Try again` }[state]);
   $('update').style.backgroundImage = state === 'busy' ? `linear-gradient(90deg, color-mix(in srgb, currentColor 35%, transparent) ${done}%, transparent ${done}%)` : '';
 }
 // A screen's button selects it, then opens its dropdown. Pressed twice, it fills

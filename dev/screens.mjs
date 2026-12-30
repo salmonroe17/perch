@@ -1,6 +1,7 @@
 // One to four screens in a window, and the shortcuts that pick them. Runs the app
 // from source with a throwaway profile, like test.mjs.
 import { createRequire } from 'node:module';
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -32,13 +33,13 @@ const base = `http://127.0.0.1:${server.address().port}`, tube = base.replace('1
 const saved = () => JSON.parse(fs.readFileSync(path.join(data, 'window.json'), 'utf8'));
 fs.writeFileSync(path.join(data, 'window.json'), JSON.stringify({ url: base + '/a', home: base + '/home', groupMarks: false, bookmarks: [{ url: base + '/mark', title: 'Mark', icon: null }], bounds: { x: 120, y: 120, width: 1000, height: 640 } }));
 const launch = () => _electron.launch({ executablePath: require(path.join(root, 'node_modules/electron')), args: [root, '--host-resolver-rules=MAP *.example 127.0.0.1'],
-  env: { ...process.env, PERCH_DATA: data, PERCH_MESSENGER: base + '/messages/', PERCH_YOUTUBE: tube, PERCH_UPDATES: base + '/none' } });
+  env: { ...process.env, PERCH_DATA: data, PERCH_PING: '127.0.0.1:' + server.address().port, PERCH_MESSENGER: base + '/messages/', PERCH_YOUTUBE: tube, PERCH_UPDATES: base + '/none' } });
 let app = await launch();
-const main = (fn, arg) => app.evaluate(({ BrowserWindow, webContents }, [src, arg]) => {
+const main = (fn, arg) => app.evaluate(({ BrowserWindow, webContents, screen }, [src, arg]) => {
   const win = BrowserWindow.getAllWindows().find((w) => w.contentView.children.length > 0);
   const views = win.contentView.children.filter((v) => v.webContents && v.webContents !== win.webContents);
   const box = views.find((v) => v.webContents.getURL().endsWith('/box.html'));
-  return (0, eval)('(' + src + ')')({ BrowserWindow, webContents, win, box, views: views.filter((v) => v !== box) }, arg);
+  return (0, eval)('(' + src + ')')({ BrowserWindow, webContents, screen, win, box, views: views.filter((v) => v !== box) }, arg);
 }, [fn.toString(), arg]);
 const bar = (code) => main(({ win }, c) => win.webContents.executeJavaScript(c), code);
 // What can be seen, in reading order: { path, x, y, width, height, muted }.
@@ -185,11 +186,52 @@ try {
   ok('the speaker button picks the screen to hear');
 
   const run = (p, code) => main(({ views }, [p, code]) => views.find((v) => v.getVisible() && new URL(v.webContents.getURL()).pathname === p).webContents.executeJavaScript(code, true), [p, code]);
-  await run('/d', "document.getElementById('full').click()");
-  await wait(500);
-  assert.equal((await seen()).length, 4);
-  assert.equal((await seen())[3].width, 499);
+  // Full-screen video covers the display, over the other screens and other apps' menu bar.
+  const display = () => main(({ win, screen }) => { const d = screen.getDisplayMatching(win.getBounds()).bounds, b = win.getBounds(); return b.width === d.width && b.height === d.height; });
+  const full = () => run('/d', "document.getElementById('full').click()");
+  const normal = await main(({ win }) => win.getBounds());
+  const back = async () => { await until(async () => (await seen()).length === 4 && JSON.stringify(await main(({ win }) => win.getBounds())) === JSON.stringify(normal), 'every screen back'); await wait(700); };
+  await full();
+  await until(async () => (await display()) && (await seen()).length === 1 && (await seen())[0].path === '/d', 'one video on the whole display');
+  await wait(700);
+  if (!WIN) {
+    execFileSync('open', ['-a', 'Finder']);
+    await wait(1000);
+    const [id, pid] = [await main(({ win }) => win.getMediaSourceId().split(':')[1]), app.process().pid];
+    assert.match(execFileSync('swift', [path.join(root, 'dev/windows.swift'), String(pid)], { encoding: 'utf8' }), new RegExp(`^id=${id} .*layer=26`, 'm'));
+  }
+  capture(await main(({ screen }) => screen.getPrimaryDisplay().bounds), path.join(shots, 'video-full.png'));
   await run('/d', 'document.exitFullscreen()');
+  await back();
+  await full();
+  await until(display, 'full screen again');
+  await wait(700);
+  await main(({ views }) => { for (const type of ['keyDown', 'keyUp']) views.find((v) => v.getVisible()).webContents.sendInputEvent({ type, keyCode: '1', modifiers: [process.platform === 'darwin' ? 'meta' : 'control'] }); });
+  await back(); // choosing another screen ends it
+  assert.ok(!(await run('/d', '!!document.fullscreenElement')));
+  // Unless Settings keeps it inside the window.
+  await bar("document.getElementById('settings').click()");
+  const inSettings = (code) => app.evaluate(({ BrowserWindow }, c) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('/settings.html')).webContents.executeJavaScript(c), code);
+  await until(() => inSettings("document.querySelector('[name=start]:checked') && true"), 'settings');
+  await wait(400);
+  capture(await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().endsWith('/settings.html')); return { id: w.getMediaSourceId().split(':')[1], ...w.getBounds() }; }), path.join(shots, 'settings-general.png'));
+  await inSettings("document.getElementById('video-in-window').click(); document.querySelector('[name=updates][value=hand]').click(); document.getElementById('apply').click()");
+  await until(async () => saved().videoInWindow === true && saved().updateByHand === true, 'the choices are saved');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('/settings.html')).close());
+  await full();
+  await wait(700);
+  assert.ok((await seen()).length === 4 && (await seen())[3].width === 499 && !(await display()));
+  await run('/d', 'document.exitFullscreen()');
+  ok('full-screen video covers the display, or its own screen if set to');
+
+  // A page that closes itself is suspended, not lost.
+  main(({ views }) => { views.find((v) => new URL(v.webContents.getURL()).pathname === '/d').webContents.executeJavaScript('window.close()').catch(() => {}); }).catch(() => {});
+  await until(async () => (await seen()).length === 3, 'the page closing itself');
+  await until(() => bar("document.querySelectorAll('.blank').length === 1"), 'its place says so');
+  await bar("document.querySelector('.blank').click()");
+  await until(async () => (await paths()) === '/b,/a,/tube,/d', 'the page loaded again');
+  ok('a page that closes itself comes back with a press');
+
   await bar("document.getElementById('incognito').click()");
   await until(async () => (await bar("document.getElementById('incognito').getAttribute('aria-pressed')")) === 'true' && (await paths()) === '/b,/a,/tube,/d', 'incognito in every screen');
   assert.ok(await main(({ views }) => views.filter((v) => !/tube\.example|messages\/$/.test(v.webContents.getURL())).every((v) => !v.webContents.session.isPersistent())));
@@ -203,7 +245,7 @@ try {
   await screens(4);
   await wait(600);
   assert.ok(!(await paths()).includes('secret') && !JSON.stringify(saved()).includes('secret'));
-  ok('full-screen video stays in its screen, and incognito covers them all without a trace');
+  ok('incognito covers every screen without a trace');
 
   await key('2', KEY);
   await until(async () => (await at()) === 2, 'Cmd+2');
@@ -301,7 +343,7 @@ try {
   await until(async () => (await paths()) === '/two', 'a second');
   await bar("document.getElementById('messenger').click()");
   await until(async () => (await paths()) === '/messages/', 'Messenger beside it');
-  assert.equal(await siteMenu('messenger'), 'Mute,Suspend,Hide');
+  assert.equal(await siteMenu('messenger'), 'Change Address…,Mute,Suspend,Hide');
   assert.equal(await siteMenu('browser'), 'Change Address…,Mute,Suspend');
   await siteMenu('browser', 'Suspend'); // while it is out of sight
   await until(async () => !(await loaded()).includes('/two'), 'its process is gone');
@@ -351,7 +393,7 @@ try {
   await siteMenu('youtube', 'Mute');
   assert.match(await quiet(), /\/tube true/);
   assert.match(await quiet(), /\/three false/);
-  assert.equal(await siteMenu('youtube'), 'Mute on,Suspend,Hide');
+  assert.equal(await siteMenu('youtube'), 'Change Address…,Mute on,Suspend,Hide');
   assert.equal(await bar("document.getElementById('youtube').dataset.tip"), 'YouTube, muted');
   await shot('muted-site.png');
   await screens(2);
@@ -418,6 +460,20 @@ try {
   await until(() => bar(`!document.getElementById('${mine}').hidden`), 'back');
   await siteMenu(mine, 'Remove');
   await until(async () => await bar(`!document.getElementById('${mine}')`) && !JSON.stringify(saved().sites).includes(mine), 'removed');
+  // Messenger and YouTube open where they are told to; another site takes their place.
+  await siteMenu('youtube', 'Change Address…');
+  await until(async () => (await hint()) === 'New address for YouTube|' + tube, "YouTube's address in the box");
+  await enter(tube + '-mine');
+  await until(async () => (await paths()) === '/tube-mine', 'its new page');
+  assert.equal(saved().sites.find((s) => s.id === 'youtube').start, tube + '-mine');
+  await siteMenu('messenger', 'Change Address…');
+  await until(async () => (await hint()).startsWith('New address for Messenger|'), "Messenger's address in the box");
+  await enter(base.replace('127.0.0.1', 'other.example') + '/instead');
+  await until(async () => (await paths()) === '/instead', 'another site in its place');
+  assert.equal(await bar("[...document.querySelectorAll('#sides button')].filter((b) => !b.hidden).map((b) => b.dataset.tip).join()"), 'Browser,Other,YouTube');
+  assert.ok(saved().hidden.includes('messenger') && !(await loaded()).includes('/messages/'));
+  await bar("document.getElementById('browser').click()");
+  await until(async () => (await paths()) === '/elsewhere', 'the browser again');
   ok("a site's address can be changed, and it can be hidden or removed, by right-clicking it");
 
   const used = () => bar("document.getElementById('memory-used').textContent");
@@ -427,7 +483,13 @@ try {
   await main(({ views }) => views.find((v) => v.getVisible()).webContents.executeJavaScript('window.big = new Uint8Array(3e8).fill(7); 0'));
   await until(async () => (await megabytes()) > small + 200, 'the memory number follows', 9000);
   assert.ok(await bar("(() => { const m = document.getElementById('memory-used').getBoundingClientRect(), f = document.getElementById('fold').getBoundingClientRect(); return m.right <= f.left && f.left - m.right < 6 && f.right > innerWidth - 20; })()"));
+  const ping = () => bar("document.getElementById('ping-now').textContent");
+  await until(async () => /^\d+ ms$/.test(await ping()), 'the ping');
+  const dot = () => bar("getComputedStyle(document.getElementById('memory-used'), '::before').content");
+  assert.ok((await dot()).includes('·') && await bar("document.getElementById('ping-now').getBoundingClientRect().right < document.getElementById('memory-used').getBoundingClientRect().right"));
   await shot('memory.png');
+  await prefs("document.querySelector('[name=place-ping][value=off]').click(); document.getElementById('apply').click()");
+  await until(async () => (await bar("document.getElementById('ping-now').offsetWidth")) === 0 && (await dot()) === 'none' && /B$/.test(await used()), 'the ping can be hidden by itself');
   await prefs("document.querySelector('[name=place-memory][value=off]').click(); document.getElementById('apply').click()");
   await until(() => bar("document.getElementById('memory-used').hidden && document.getElementById('fold').getBoundingClientRect().right > innerWidth - 20"), 'the number can be hidden');
   ok('the memory Perch uses is shown by the arrow, and kept up to date');

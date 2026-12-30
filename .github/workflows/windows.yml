@@ -29,6 +29,9 @@ jobs:
       - name: A brand-new copy, using the installed app
         if: always()
         run: node "$env:LOCALAPPDATA\perch-build\dev\first-run.mjs" "$env:GITHUB_WORKSPACE\shots" "$env:LOCALAPPDATA\Programs\Perch\Perch.exe"
+      - name: The one-click update, using the installed app
+        if: always()
+        run: node "$env:LOCALAPPDATA\perch-build\dev\update-test.mjs" "$env:LOCALAPPDATA\Programs\Perch"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: screenshots, path: shots }

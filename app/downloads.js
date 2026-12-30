@@ -11,4 +11,4 @@ function mark(file) {
 const watch = (ses) => ses.on('will-download', (_e, item) => {
   item.once('done', (_e2, how) => { if (how === 'completed' && item.getSavePath()) mark(item.getSavePath()); });
 });
-module.exports = { watch };
+module.exports = { mark, watch };
