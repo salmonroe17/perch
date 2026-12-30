@@ -16,7 +16,7 @@ const home = where || work;
 fs.mkdirSync(data);
 const run = (c, ...a) => execFileSync(c, a, { encoding: 'utf8' }).trim();
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const until = async (fn, what, s = 30) => { for (let i = 0; i < s * 4; i++) { try { const v = await fn(); if (v) return v; } catch {} await wait(250); } throw new Error('timed out: ' + what); };
+const until = async (fn, what, s = WIN ? 90 : 30) => { for (let i = 0; i < s * 4; i++) { try { const v = await fn(); if (v) return v; } catch {} await wait(250); } throw new Error('timed out: ' + what); };
 const old = path.join(home, WIN ? 'My Perch' : 'Perch.app'), fresh = path.join(work, WIN ? 'Perch' : 'Perch.app');
 const copy = (a, b) => (WIN ? fs.cpSync(a, b, { recursive: true }) : run('/usr/bin/ditto', a, b));
 copy(built, old);
@@ -88,6 +88,13 @@ try {
   }
   assert.equal(JSON.parse(fs.readFileSync(path.join(data, 'window.json'), 'utf8')).home, base);
   console.log('ok  one press puts the new version in place and opens it, with the settings kept');
+} catch (e) {
+  if (WIN) {
+    for (const f of [path.join(os.tmpdir(), 'perch-update-error.txt')]) if (fs.existsSync(f)) console.log('helper: ' + fs.readFileSync(f, 'utf8'));
+    console.log(fs.readdirSync(work).join(), '| new there:', isNew(), '| running:', run('powershell', '-NoProfile', '-Command', "Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'Perch|powershell' } | ForEach-Object { $_.ProcessId.ToString() + ' ' + $_.Name + ' ' + ([string]$_.CommandLine).Substring(0, [Math]::Min(160, ([string]$_.CommandLine).Length)) }"));
+    console.log('button:', await tip().catch((x) => x.message));
+  }
+  throw e;
 } finally {
   await pid().then((p) => p && process.kill(Number(p))).catch(() => {});
   server.close();

@@ -1,7 +1,7 @@
 // Puts a downloaded Perch in place of this one and opens it. The download is only
 // used if it is exactly the file GitHub lists for the release, and is really Perch.
 const { app } = require('electron');
-const { execFile, spawn } = require('node:child_process');
+const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -58,7 +58,7 @@ try {
   if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force }
   Move-Soon $to $old
   try { Move-Soon $new $to } catch { if (Test-Path -LiteralPath $to) { Remove-Item -LiteralPath $to -Recurse -Force }; Move-Soon $old $to }
-} catch {}
+} catch { $_ | Out-String | Set-Content -LiteralPath (Join-Path ([IO.Path]::GetTempPath()) 'perch-update-error.txt') }
 Remove-Item Env:PERCH_TO, Env:PERCH_NEW, Env:PERCH_PID
 $more = @{}; if ($env:PERCH_ARGS) { $more.ArgumentList = $env:PERCH_ARGS }
 Start-Process -FilePath (Join-Path $to 'Perch.exe') @more
@@ -69,10 +69,13 @@ async function windows(file, _version, work) {
   const fresh = path.join(work, 'Perch');
   if (!fs.existsSync(path.join(fresh, 'Perch.exe'))) throw new Error('The download is not Perch.');
   fs.accessSync(path.dirname(here), fs.constants.W_OK);
-  spawn('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-EncodedCommand', Buffer.from(LATER, 'utf16le').toString('base64')], {
-    detached: true, stdio: 'ignore', windowsHide: true, cwd: os.tmpdir(),
+  // What Perch starts itself is closed along with it, and PowerShell does nothing
+  // when detached. One that is started by another PowerShell outlives them both.
+  const coded = (script) => Buffer.from(script, 'utf16le').toString('base64');
+  await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', coded(`Start-Process powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile -NonInteractive -EncodedCommand ${coded(LATER)}'`)], {
+    windowsHide: true, cwd: os.tmpdir(),
     env: { ...process.env, PERCH_TO: here, PERCH_NEW: fresh, PERCH_PID: String(process.pid), PERCH_ARGS: process.argv.slice(1).join(' ') },
-  }).unref();
+  });
 }
 async function swap(file, version, digest) {
   await check(file, digest);
