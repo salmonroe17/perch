@@ -56,7 +56,7 @@ const inPage = (p, x, y) => main(({ views }, [p, x, y]) => {
   const v = views.find((v) => v.getVisible() && new URL(v.webContents.getURL()).pathname === p);
   for (const type of ['mouseDown', 'mouseUp']) v.webContents.sendInputEvent({ type, x, y, button: 'left', clickCount: 1 });
 }, [p, x, y]);
-const key = (keyCode, ...modifiers) => main(({ views }, [keyCode, modifiers]) => { for (const type of ['keyDown', 'keyUp']) views.find((v) => v.getVisible()).webContents.sendInputEvent({ type, keyCode, modifiers }); }, [keyCode, modifiers]);
+const key = (keyCode, ...modifiers) => main(({ views }, [keyCode, modifiers]) => { const v = views.find((v) => v.getVisible()); for (const type of ['keyDown', 'keyUp']) v.webContents.sendInputEvent({ type, keyCode, modifiers }); }, [keyCode, modifiers]);
 const rows = () => main(({ box }) => (box?.getVisible() ? box.webContents.executeJavaScript("menu.hidden ? null : [...menu.children].map((b) => b.querySelector('span').textContent)") : null));
 const pick = (text) => main(({ box }, t) => box.webContents.executeJavaScript(`[...menu.children].find((b) => b.querySelector('span').textContent === ${JSON.stringify(t)}).click()`), text);
 const screens = async (n) => {
@@ -68,10 +68,12 @@ const screens = async (n) => {
 };
 const menu = async () => { await wait(450); await press(await at() - 1); await until(async () => (await rows())?.includes('Close this screen'), "the screen's dropdown"); };
 const shot = async (name) => { await wait(350); capture(await main(({ win }) => ({ id: win.getMediaSourceId().split(':')[1], ...win.getBounds() })), path.join(shots, name)); };
+const site = (n) => key(String(n), 'alt', ...(WIN ? [] : [KEY]));
 const size = () => main(({ win }) => win.getContentSize());
 
 try {
   await until(async () => (await paths()) === '/a', 'the first page');
+  if (!process.argv.includes('--sites')) { // that runs only what comes after the screens
   assert.equal(await bar("document.getElementById('quads').offsetWidth"), 0);
   assert.equal((await seen())[0].muted, false);
   await screens(2);
@@ -111,7 +113,6 @@ try {
   await until(async () => (await at()) === 3, 'Cmd+3');
   await bar("document.querySelector('#marks button').click()");
   await until(async () => (await paths()) === '/a,/b,/mark,/home', 'a bookmark opens in the selected screen');
-  const site = (n) => key(String(n), 'alt', ...(WIN ? [] : [KEY]));
   await site(3);
   await until(async () => (await paths()) === '/a,/b,/tube,/home', 'the third in the switch');
   await key('4', KEY);
@@ -270,6 +271,166 @@ try {
   await wait(500);
   assert.equal(await bar("document.getElementById('quads').offsetWidth"), 0);
   ok('a screen can be closed');
+  }
+
+  // Right-clicking a site in the switch. `choose` presses one of its menu's items.
+  const siteMenu = async (id, choose) => {
+    await app.evaluate(({ Menu }, choose) => {
+      const build = Menu.buildFromTemplate;
+      Menu.buildFromTemplate = (t) => { Menu.buildFromTemplate = build; globalThis.lastMenu = t.filter((i) => i.label).map((i) => i.label + (i.checked ? ' on' : '') + (i.enabled === false ? ' off' : '')); choose && t.find((i) => i.label === choose).click(); return { popup() {} }; };
+    }, choose);
+    await bar(`document.getElementById('${id}').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); 0`);
+    await wait(150);
+    return app.evaluate(() => globalThis.lastMenu.join());
+  };
+  const blanks = () => bar("[...document.querySelectorAll('.blank')].map((b) => b.textContent)");
+  const pressBlank = () => main(async ({ win }) => {
+    const [x, y] = await win.webContents.executeJavaScript("(() => { const r = document.querySelector('.blank').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()");
+    for (const type of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1 });
+  });
+  const loaded = () => main(({ views }) => views.filter((v) => v.webContents.getOSProcessId()).map((v) => new URL(v.webContents.getURL()).pathname).sort().join());
+  const type = async (text) => {
+    await bar(`document.getElementById('url').focus(); document.getElementById('url').value = ${JSON.stringify(text)}`);
+    await main(({ win }) => { for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode: 'Enter' }); });
+  };
+  const local = base.replace('http://127.0.0.1', 'localhost');
+  await site(1);
+  await type(local + '/one');
+  await until(async () => (await paths()) === '/one', 'a first page');
+  await type(local + '/two');
+  await until(async () => (await paths()) === '/two', 'a second');
+  await bar("document.getElementById('messenger').click()");
+  await until(async () => (await paths()) === '/messages/', 'Messenger beside it');
+  assert.equal(await siteMenu('messenger'), 'Mute,Suspend,Hide');
+  assert.equal(await siteMenu('browser'), 'Change Address…,Mute,Suspend');
+  await siteMenu('browser', 'Suspend'); // while it is out of sight
+  await until(async () => !(await loaded()).includes('/two'), 'its process is gone');
+  assert.equal(await paths(), '/messages/');
+  await bar("document.getElementById('browser').click()");
+  await until(async () => (await blanks()).length === 1, 'the blank page');
+  assert.deepEqual(await blanks(), ['Page /twoSuspended. Click to load it again.']);
+  assert.equal(await field(), 'http://' + local + '/two', 'the address stays');
+  assert.equal(await siteMenu('browser'), 'Change Address…,Mute,Load Again');
+  assert.equal(await bar("document.getElementById('browser').dataset.tip"), 'Browser, suspended');
+  await shot('suspended.png');
+  await wait(600);
+  assert.equal(saved().url, 'http://' + local + '/two', 'and is remembered');
+  // Shortcuts still work with nothing loaded.
+  assert.ok(await main(({ win }) => win.webContents.isFocused() || !win.isFocused())); // someone may be using another app
+  await main(({ win }, mods) => { win.webContents.sendInputEvent({ type: 'keyDown', keyCode: '2', modifiers: mods }); }, ['alt', ...(WIN ? [] : [KEY])]);
+  await until(async () => (await paths()) === '/messages/', 'a shortcut from the blank page');
+  await bar("document.getElementById('browser').click()");
+  await until(async () => (await blanks()).length === 1, 'still suspended');
+  await pressBlank();
+  await until(async () => (await paths()) === '/two' && !(await blanks()).length, 'a press loads it');
+  await until(() => bar("!document.getElementById('back').disabled"), 'and Back still works');
+  await bar("document.getElementById('back').click()");
+  await until(async () => (await paths()) === '/one', 'the page before');
+  await siteMenu('messenger', 'Suspend');
+  await until(async () => !(await loaded()).includes('/messages/'), 'Messenger too');
+  await wait(300);
+  await siteMenu('browser', 'Suspend');
+  await until(async () => (await blanks()).length === 1, 'blank again');
+  await type(local + '/three');
+  await until(async () => (await paths()) === '/three' && !(await blanks()).length, 'an address typed for a suspended page loads');
+  await screens(2);
+  await siteMenu('browser', 'Suspend');
+  await until(async () => (await blanks()).length === 1, 'one screen of two');
+  assert.equal((await seen()).length, 1);
+  await key('2', KEY).catch(() => {});
+  await until(async () => (await at()) === 2, 'the other is picked');
+  await shot('suspended-screen.png');
+  await pressBlank();
+  await until(async () => (await at()) === 1 && (await seen()).length === 2, 'the press selects its screen and loads it');
+  await screens(1);
+  ok('a site can be suspended, and comes back where it was when pressed');
+
+  const quiet = () => main(({ views }) => views.map((v) => new URL(v.webContents.getURL() || 'none:none').pathname + ' ' + v.webContents.isAudioMuted()).join());
+  await site(3);
+  await until(async () => (await paths()) === '/tube', 'YouTube');
+  await siteMenu('youtube', 'Mute');
+  assert.match(await quiet(), /\/tube true/);
+  assert.match(await quiet(), /\/three false/);
+  assert.equal(await siteMenu('youtube'), 'Mute on,Suspend,Hide');
+  assert.equal(await bar("document.getElementById('youtube').dataset.tip"), 'YouTube, muted');
+  await shot('muted-site.png');
+  await screens(2);
+  await key('2', KEY);
+  await until(async () => (await at()) === 2, 'the second screen');
+  await site(3);
+  await until(async () => (await paths()) === '/tube,/tube', 'YouTube in both');
+  assert.deepEqual((await seen()).map((r) => r.muted), [true, true], 'muted in every screen');
+  await screens(1);
+  await siteMenu('youtube', 'Mute');
+  assert.match(await quiet(), /\/tube false/);
+  ok('each site in the switch can be muted by itself');
+
+  const openSettings = async () => { await bar("document.getElementById('settings').click()"); await until(() => prefs("!!document.querySelector('#sites li')"), 'settings'); };
+  const prefs = (code) => app.evaluate(({ webContents }, c) => webContents.getAllWebContents().find((w) => w.getURL().endsWith('/settings.html')).executeJavaScript(c), code);
+  await until(async () => (await paths()) === '/tube', 'YouTube alone');
+  assert.equal(await bar("document.getElementById('url').offsetWidth"), 0, 'no address unless asked for');
+  await openSettings();
+  assert.equal(await prefs("[...document.querySelectorAll('.has-address input')].map((b) => b.checked).join()"), 'true,false,false');
+  await prefs("document.querySelectorAll('.has-address input')[2].click(); document.getElementById('apply').click(); document.getElementById('tab-sites').click()");
+  await until(async () => (await bar("document.getElementById('url').offsetWidth")) > 60 && (await field()) === tube, "YouTube's address");
+  assert.ok(await prefs("document.getElementById('apply').disabled"));
+  await shot('site-address.png');
+  await type(tube + '-two');
+  await until(async () => (await paths()) === '/tube-two', 'its own addresses open in it');
+  await type(local + '/elsewhere');
+  await until(async () => (await paths()) === '/elsewhere' && (await bar("document.getElementById('browser').getAttribute('aria-pressed')")) === 'true', 'others open in the browser');
+  await bar("document.getElementById('messenger').click()");
+  await until(async () => (await bar("document.getElementById('url').offsetWidth")) === 0, 'not beside Messenger');
+  // The browser's own is the same switch as the one among the toolbar's buttons.
+  await prefs("document.querySelectorAll('.has-address input')[0].click()");
+  assert.equal(await prefs("picked('place-url')"), 'off');
+  await prefs("document.querySelectorAll('.has-address input')[0].click()");
+  assert.ok(await prefs("document.getElementById('apply').disabled"));
+  ok('each site can have the address field');
+
+  await prefs(`document.getElementById('site-url').value = ${JSON.stringify(base.replace('127.0.0.1', 'mine.example') + '/m')}; document.getElementById('add-site').requestSubmit()`);
+  await until(() => prefs("document.querySelectorAll('#sites .has-address').length === 4"), 'a site is added');
+  await prefs("document.querySelector('#picker [title=star]').click(); document.getElementById('apply').click()");
+  const mine = await bar("document.querySelector('#sides button:last-child').id");
+  assert.match(mine, /^site-/);
+  assert.equal(await siteMenu(mine), 'Change Address…,Mute,Suspend off,Hide,Remove');
+  await bar(`document.getElementById('${mine}').click()`);
+  await until(async () => (await paths()) === '/m', 'it opens');
+  const enter = async (text) => {
+    await main(({ box }, t) => box.webContents.executeJavaScript(`q.value = ${JSON.stringify(t)}`), text);
+    await main(({ box }) => { for (const type of ['keyDown', 'keyUp']) box.webContents.sendInputEvent({ type, keyCode: 'Enter' }); });
+  };
+  const hint = () => main(({ box }) => (box?.getVisible() ? box.webContents.executeJavaScript("q.offsetHeight ? q.placeholder + '|' + q.value : ''") : ''));
+  await siteMenu(mine, 'Change Address…');
+  await until(async () => /^New address for Mine\|.*\/m$/.test(await hint()), 'the box holds its address');
+  await shot('change-address.png');
+  await enter('not a site');
+  await until(async () => /^That isn.t a web address/.test(await hint()), 'a bad address is refused');
+  await enter(base.replace('127.0.0.1', 'other.example').slice(7) + '/new').catch(() => {});
+  await until(async () => (await paths()) === '/new' || /^That/.test(await hint()), 'answered');
+  if ((await paths()) !== '/new') { await enter(base.replace('127.0.0.1', 'other.example') + '/new'); await until(async () => (await paths()) === '/new', 'the new address opens'); }
+  assert.equal(await bar(`document.getElementById('${mine}').dataset.tip + document.getElementById('${mine}').querySelector('use').getAttribute('href')`), 'Other#star');
+  await siteMenu(mine, 'Hide');
+  await until(async () => (await paths()) === '/elsewhere', 'hidden, the browser takes over');
+  assert.ok(!(await loaded()).includes('/new') && await bar(`document.getElementById('${mine}').hidden`) && saved().hidden.includes(mine));
+  await until(() => prefs(`!document.querySelectorAll('#sites li > input')[3].checked`), 'Settings can bring it back');
+  await prefs("document.querySelectorAll('#sites li > input')[3].click(); document.getElementById('apply').click()");
+  await until(() => bar(`!document.getElementById('${mine}').hidden`), 'back');
+  await siteMenu(mine, 'Remove');
+  await until(async () => await bar(`!document.getElementById('${mine}')`) && !JSON.stringify(saved().sites).includes(mine), 'removed');
+  ok("a site's address can be changed, and it can be hidden or removed, by right-clicking it");
+
+  const used = () => bar("document.getElementById('memory-used').textContent");
+  assert.match(await used(), /^(\d{2,3} MB|\d+\.\d\d GB)$/);
+  const megabytes = async () => { const t = await used(); return parseFloat(t) * (t.endsWith('GB') ? 1024 : 1); };
+  const small = await megabytes();
+  await main(({ views }) => views.find((v) => v.getVisible()).webContents.executeJavaScript('window.big = new Uint8Array(3e8).fill(7); 0'));
+  await until(async () => (await megabytes()) > small + 200, 'the memory number follows', 9000);
+  assert.ok(await bar("(() => { const m = document.getElementById('memory-used').getBoundingClientRect(), f = document.getElementById('fold').getBoundingClientRect(); return m.right <= f.left && f.left - m.right < 6 && f.right > innerWidth - 20; })()"));
+  await shot('memory.png');
+  await prefs("document.querySelector('[name=place-memory][value=off]').click(); document.getElementById('apply').click()");
+  await until(() => bar("document.getElementById('memory-used').hidden && document.getElementById('fold').getBoundingClientRect().right > innerWidth - 20"), 'the number can be hidden');
+  ok('the memory Perch uses is shown by the arrow, and kept up to date');
 
   // On a Mac too old to mute other apps, that button is nowhere.
   if (!WIN) {
@@ -280,7 +441,6 @@ try {
     assert.ok(await bar("document.getElementById('mute').hidden && !actionsHere(drawn).includes('mute')"));
     await shot('older-mac.png');
     await bar("document.getElementById('settings').click()");
-    const prefs = (code) => app.evaluate(({ webContents }, c) => webContents.getAllWebContents().find((w) => w.getURL().endsWith('/settings.html')).executeJavaScript(c), code);
     await until(() => prefs("!!document.querySelector('[name=place-pin]')"), 'settings on an older Mac');
     assert.ok(await prefs("!document.querySelector('[name=place-mute]') && !document.querySelector('#preview [href=\"#headphones\"]')"));
     delete process.env.PERCH_MACOS;

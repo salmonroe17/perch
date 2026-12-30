@@ -11,7 +11,7 @@ WORK="$HOME/Library/Caches/perch-build"
 mkdir -p "$WORK"
 # The last Electron line that runs on macOS 12, where 2016 Macs stop.
 OLD_ELECTRON=43.10.1
-rsync -a --delete --exclude node_modules --exclude out --exclude package-lock.json --exclude /app/mute-others "$SRC/app" "$SRC/dev" "$SRC/package.json" "$WORK/"
+rsync -a --delete --exclude node_modules --exclude out --exclude package-lock.json --exclude /app/mute-others --exclude /app/memory-use "$SRC/app" "$SRC/dev" "$SRC/package.json" "$WORK/"
 [[ -f "$SRC/package-lock.json" ]] && cp "$SRC/package-lock.json" "$WORK/"
 cd "$WORK"
 if [[ "$1" == setup ]] || ! cmp -s package-lock.json node_modules/.perch-lock; then
@@ -25,6 +25,7 @@ if [[ ! -e app/mute-others || dev/mute-others.swift -nt app/mute-others ]] || [[
   lipo -create mute-arm64 mute-x86_64 -output app/mute-others
   rm mute-arm64 mute-x86_64
 fi
+[[ app/memory-use -nt dev/memory-use.c ]] || clang -O2 -arch arm64 -arch x86_64 -mmacosx-version-min=12.0 dev/memory-use.c -o app/memory-use
 [[ "$1" == run ]] && exec npx electron .
 if [[ "$1" == test-old ]]; then
   export ELECTRON_OVERRIDE_DIST_PATH="$WORK/electron-$OLD_ELECTRON"
@@ -41,7 +42,7 @@ ARCH=arm64 VERSION=()
 [[ "$1" == intel ]] && ARCH=x64 VERSION=(--electron-version=$OLD_ELECTRON)
 APP="out/Perch-darwin-$ARCH/Perch.app"
 npx electron-packager . Perch --platform=darwin --arch=$ARCH $VERSION --out=out --overwrite \
-  --app-bundle-id=ca.dezc.perch --icon=app/icon.icns --ignore='^/dev' --ignore='^/out' --ignore='^/electron-' --ignore='^/app/mute-others$' --extra-resource=app/mute-others \
+  --app-bundle-id=ca.dezc.perch --icon=app/icon.icns --ignore='^/dev' --ignore='^/out' --ignore='^/electron-' --ignore='^/app/(mute-others|memory-use)$' --extra-resource=app/mute-others --extra-resource=app/memory-use \
   --extend-info=dev/info.plist
 codesign --force --deep --sign - "$APP"
 codesign --verify --deep --strict "$APP"

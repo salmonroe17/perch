@@ -14,7 +14,8 @@ Electron; shares nothing with Google Chrome.
 - `app/defaults.json` home page, bookmarks, extensions and sites (Twitch) a new copy starts
   with. Read only on the very first launch.
 - `dev/` tests, the test extension, the icon script and the README's comics, not shipped.
-  `mute-others.swift` and `MuteOthers.cs` are the helpers behind `app/mute.js`.
+  `mute-others.swift` and `MuteOthers.cs` are the helpers behind `app/mute.js`, and
+  `memory-use.c` the one behind `app/memory.js` (Electron's own figure is far too high on a Mac).
 - `~/Library/Caches/perch-build` dependencies and build output. Safe to delete.
 - `~/Applications/Perch.app` the installed app; its sign-ins, extensions and
   settings are in `~/Library/Application Support/Perch`.
@@ -23,7 +24,7 @@ Electron; shares nothing with Google Chrome.
 
 `./build.sh run` from source, `./build.sh test /some/folder` for tests and
 screenshots (`--web` adds Wikipedia), `./build.sh` to build and install. Tests use
-a throwaway profile and show windows (`dev/screens.mjs` alone checks the screens in 25 seconds); leave the mouse alone and open nothing
+a throwaway profile and show windows (`dev/screens.mjs` alone checks the screens and the switch, and with a folder and `--sites` only the switch); leave the mouse alone and open nothing
 else, as losing focus closes dropdowns. They need
 `playwright-core` in the npx cache, or `PLAYWRIGHT_CORE`.
 
@@ -68,6 +69,8 @@ that YouTube still plays, live and not.
   code that answers a page's events must use its own pane, not the selected one.
   A press selects a screen, never focus: pages can take that by themselves.
 - Messenger, YouTube and added sites are described in `sides.js`.
+- A suspended page is swapped for an empty one, which has no process (`asleep` in `main.js`).
+  Use `addressOf` and `focusFront`, as an empty page has no address and hears no keys.
 - No Widevine: copy-protected streams don't play (checked December 2026).
 - The ad lists skip localhost; test hiding on another host name.
 - Icons are Phosphor. Every view is a process (about 70 MB); make few.

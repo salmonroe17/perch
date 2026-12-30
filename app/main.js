@@ -6,6 +6,7 @@ const { toUrl, toSite } = require('./address');
 const adblock = require('./adblock');
 const appicon = require('./appicon');
 const mute = require('./mute');
+const memory = require('./memory');
 const chat = require('./chat');
 const downloads = require('./downloads');
 const extensions = require('./extensions');
@@ -30,7 +31,7 @@ const SLIDE = 220; // milliseconds; strip.html uses the same
 const MAX_BOOKMARKS = 40;
 const MAX_PINNED = 3; // bookmarks on the toolbar itself; the rest are in its dropdown
 const ACTIONS = ['screens', 'reload', 'home', 'pin', 'sidebar', 'mute', 'ads', 'popups', 'chat', 'history', 'incognito']; // buttons that can move into a dropdown
-const HIDEABLE = ['messenger', 'youtube', 'back', 'forward', 'url', ...ACTIONS, 'bookmarks', 'add', 'update', 'settings'];
+const HIDEABLE = ['messenger', 'youtube', 'back', 'forward', 'url', ...ACTIONS, 'bookmarks', 'add', 'update', 'settings', 'memory'];
 const ADDED = /^(ext:[a-p]{32}|site-[a-z0-9]{1,16})$/; // extensions and added sites are placed like the other buttons
 const placedIn = (list, known) => (Array.isArray(list) ? [...known.filter((id) => list.includes(id)), ...new Set(list.filter((id) => ADDED.test(id)))] : []);
 const BOX = { width: 584, height: 68 };
@@ -154,7 +155,7 @@ const newPane = (shell, entry) => ({ shell, entry, page: null, sides: {}, side: 
 const paneOf = (wc) => { for (const s of shells) for (const p of s.panes) if (viewsOf(p).some((v) => v.webContents === wc)) return p; };
 const viewsOf = (pane) => [pane.page, ...Object.values(pane.sides)];
 const heard = (shell) => (shell.panes.includes(shell.held) ? shell.held : shell.pane);
-const titleOf = (pane) => { const wc = front(pane).webContents; return wc.getTitle() || hostOf(wc); };
+const titleOf = (pane) => { const wc = front(pane).webContents; return asleep.get(wc)?.title || wc.getTitle() || hostOf(wc); };
 // What to open again next time: the page, what the switch was on, and where that was.
 function entryOf(pane) {
   const web = (view, meant) => [addressOf(view.webContents), meant].find((url) => /^https?:/.test(url || '')) || null; // meant: until it has loaded
@@ -170,8 +171,16 @@ function places(count, { x, y, width, height }) {
   return [...cols.map((c) => ({ ...c, y, height: above })), ...(count === 3 ? [{ x, width, ...low }] : cols.map((c) => ({ ...c, ...low })))];
 }
 // One screen at a time is heard: the selected one, unless another keeps the sound.
+// Whatever is muted in the switch is silent in every screen.
 function hush(shell) {
-  for (const p of shell.panes) for (const v of viewsOf(p)) v.webContents.setAudioMuted(shell.panes.length > 1 && p !== heard(shell));
+  for (const p of shell.panes) for (const [id, v] of [['browser', p.page], ...Object.entries(p.sides)]) v.webContents.setAudioMuted((shell.panes.length > 1 && p !== heard(shell)) || isMuted(id));
+}
+// The browser can't be muted while it's alone, as the switch isn't there to undo it.
+const isMuted = (id) => Array.isArray(state.mutedSites) && state.mutedSites.includes(id) && (id !== 'browser' || switchable().length > 1);
+function muteSite(id) {
+  const now = sites().map((s) => s.id).filter(isMuted);
+  change({ mutedSites: now.includes(id) ? now.filter((s) => s !== id) : [...now, id] });
+  for (const s of shells) hush(s);
 }
 // After the screens, or which is selected, change.
 function settle(shell) {
@@ -188,7 +197,7 @@ function select(shell, pane) {
   hideBox(shell);
   shell.at = shell.panes.indexOf(pane);
   settle(shell);
-  front(shell).webContents.focus();
+  focusFront(shell);
 }
 function addPane(shell, entry = {}) {
   const pane = newPane(shell, entry);
@@ -234,7 +243,7 @@ function setScreens(shell, count) {
   shell.big = false;
   makeRoom();
   settle(shell);
-  front(shell).webContents.focus();
+  focusFront(shell);
 }
 // One of several. What it showed comes back when a screen is added.
 function closeScreen(shell, pane) {
@@ -244,7 +253,7 @@ function closeScreen(shell, pane) {
   closePane(pane);
   makeRoom();
   settle(shell);
-  front(shell).webContents.focus();
+  focusFront(shell);
 }
 // The screen to hear, whichever is selected. None: the selected one.
 function hear(shell, pane) {
@@ -358,6 +367,41 @@ function selectFront(shell, added) {
     if (seenByExtensions(shell)) extensions.selectTab(front(shell).webContents);
   } finally { telling = false; }
 }
+// A suspended page is replaced by an empty one, which takes no process, until it is
+// pressed or sent somewhere. This holds what it showed. The toolbar's page, which is
+// behind all the others, draws what is seen in its place.
+const asleep = new WeakMap();
+const focusFront = (shell) => (asleep.has(front(shell).webContents) ? shell.win : front(shell)).webContents.focus(); // an empty page hears no keys
+const viewOf = (pane, id) => (id === 'browser' ? pane.page : pane?.sides[id]);
+const canSuspend = (view) => !!view && !asleep.has(view.webContents) && /^https?:/.test(addressOf(view.webContents));
+function suspend(pane, id) {
+  const { shell } = pane, old = viewOf(pane, id);
+  if (!canSuspend(old)) return;
+  hideBox(shell);
+  const wc = old.webContents, past = wc.navigationHistory, { theme, icon } = pane;
+  const was = { url: addressOf(wc), title: wc.getTitle(), ...(/^https?:/.test(wc.getURL()) && { entries: past.getAllEntries(), index: past.getActiveIndex() }) };
+  if (id === 'browser') { newPage(pane); Object.assign(pane, { theme, icon }); } else pane.sides[id] = newSide(pane, sides.open(siteOf(id)), null, true);
+  asleep.set(viewOf(pane, id).webContents, was);
+  if (pane.side === id) pane.full = false;
+  shell.win.contentView.removeChildView(old);
+  wc.close();
+  settle(shell);
+  focusFront(shell);
+}
+function wake(wc) {
+  const was = asleep.get(wc), pane = paneOf(wc);
+  if (!was || !pane) return;
+  roused(wc);
+  (was.entries ? wc.navigationHistory.restore(was) : wc.loadURL(was.url)).catch(() => {});
+  if (front(pane.shell).webContents === wc) wc.focus();
+}
+function roused(wc) {
+  if (!asleep.delete(wc)) return;
+  const shell = paneOf(wc)?.shell;
+  shell?.layout();
+  shell?.draw();
+}
+const reload = (wc) => (asleep.has(wc) ? wake(wc) : wc.reload());
 const pagesOf = (shell) => shell.panes.flatMap(viewsOf).map((v) => v.webContents);
 function show(shell, side, pane = shell?.pane) {
   if (!shell || pane.side === side || !siteOf(side)) return;
@@ -368,7 +412,7 @@ function show(shell, side, pane = shell?.pane) {
   pane.full = false;
   pane.side = side; // the one it covers goes on playing, but isn't drawn
   settle(shell);
-  if (pane === shell.pane) front(shell).webContents.focus();
+  if (pane === shell.pane) focusFront(shell);
 }
 // Once signed in, one window keeps Messenger loaded, or no message would be noticed.
 const hasMessenger = () => [...shells].some((s) => s.panes.some((p) => p.sides.messenger));
@@ -377,7 +421,8 @@ async function listenForMessages() {
   const shell = last;
   if (shell && !shell.win.isDestroyed() && !hasMessenger()) { shell.sides.messenger = newSide(shell.pane, sides.messenger); hush(shell); }
 }
-function newSide(pane, site, url) {
+const goFrom = new WeakMap(); // sends a page beside the browser to an address typed for it
+function newSide(pane, site, url, empty) {
   const { shell } = pane, own = () => paneOf(wc) || pane; // Messenger can move to another screen
   const view = new WebContentsView({ webPreferences: { focusOnNavigation: false } });
   const wc = view.webContents;
@@ -395,6 +440,7 @@ function newSide(pane, site, url) {
     show(shell, 'browser', own());
     own().page.webContents.loadURL(to).catch(() => {});
   };
+  goFrom.set(wc, (to) => { if (!is(site.belongs, to)) return leave(to); wc.loadURL(to).catch(() => {}); wc.focus(); });
   wc.setWindowOpenHandler(({ url }) => {
     if (is(site.pops, url)) return { action: 'allow', overrideBrowserWindowOptions: { fullscreenable: false, alwaysOnTop: onTop(), autoHideMenuBar: true } };
     if (is(site.belongs, url)) wc.loadURL(url).catch(() => {});
@@ -423,7 +469,7 @@ function newSide(pane, site, url) {
   wc.on('page-title-updated', () => { if (shell.panes.length > 1) shell.draw(); });
   wc.on('enter-html-full-screen', () => { own().full = true; shell.layout(); });
   wc.on('leave-html-full-screen', () => { own().full = false; shell.layout(); });
-  wc.loadURL(is(site.belongs, url) ? url : site.home).catch(() => {});
+  if (!empty) wc.loadURL(is(site.belongs, url) ? url : site.home).catch(() => {});
   return view;
 }
 
@@ -480,7 +526,13 @@ function openWindow(url, ses = null) {
   shells.add(shell);
   last = shell;
 
-  let settling;
+  let settling, blanksDrawn = '[]';
+  const drawBlanks = (always) => {
+    const now = JSON.stringify(shell.blanks);
+    if (now === blanksDrawn && !always) return;
+    blanksDrawn = now;
+    win.webContents.send('blanks', shell.blanks);
+  };
   // The pages slide, and are resized only once, so a playing video stays smooth.
   const layout = (slide) => {
     const [w, h] = win.getContentSize();
@@ -498,7 +550,10 @@ function openWindow(url, ses = null) {
       put(top, height, { animate: { duration: SLIDE, easing: 'ease-in-out' } });
       settling = setTimeout(() => { if (!win.isDestroyed()) layout(); }, SLIDE + 20);
     } else put(top, bottom - top);
-    for (const p of shell.panes) for (const v of viewsOf(p)) v.setVisible(v === front(p) && seen.includes(p));
+    for (const p of shell.panes) for (const v of viewsOf(p)) v.setVisible(v === front(p) && seen.includes(p) && !asleep.has(v.webContents));
+    shell.blanks = places(seen.length, { x, y: top, width, height: bottom - top }).map((r, i) => ({ ...r, at: shell.panes.indexOf(seen[i]), title: asleep.get(front(seen[i]).webContents)?.title }))
+      .filter((r) => asleep.has(front(shell.panes[r.at]).webContents));
+    drawBlanks();
     shell.top = top;
     shell.place = place;
     if (shell.menu) {
@@ -523,12 +578,12 @@ function openWindow(url, ses = null) {
     if (win.isDestroyed()) return;
     win.webContents.send('draw', {
       open: state.toolbar !== false, strip: stripHeight(), bar: toolbarHeight(), ads: state.blockAds !== false, muted, chatOff: chatOff(shell), onTop: onTop(), filled: isFilled(win), ...toolbarChoices(), theme: themeOf(state.theme)?.css || null, popupsBlocked: popupsBlocked(), tab: front(shell).webContents.id, side: shell.side, screens: shell.panes.length, at: shell.at, big: shell.big, heard: shell.panes.indexOf(heard(shell)), held: heard(shell) === shell.held, names: shell.panes.length > 1 ? shell.panes.map(titleOf) : [], siteKeys: MAC ? '\u2325\u2318' : 'Alt+', sites: sites(), unread: unread.any(), sidebarOn: !!state.sidebar, sidebar: !!state.sidebar && !shell.full, sidebarSide: sidebarSide(), scoresShut: scoresShut(), scores: scores.list(leagues()), update: { ...update.now, seen: update.now.version === state.updateSeen }, extensions: seenByExtensions(shell) ? extensions.ids() : [], incognito: !!shell.private, dark: shell.dark,
-      address: addressOf(shell.page.webContents),
+      address: addressOf(front(shell).webContents), mutedSites: sites().map((s) => s.id).filter(isMuted), asleepSites: sites().map((s) => s.id).filter((id) => asleep.has(viewOf(shell.pane, id)?.webContents)),
       canBack: front(shell).webContents.navigationHistory.canGoBack(), canForward: front(shell).webContents.navigationHistory.canGoForward(),
       marks: drawnMarks(), canAdd: bookmarks().length < MAX_BOOKMARKS,
     });
   };
-  win.webContents.on('did-finish-load', shell.draw);
+  win.webContents.on('did-finish-load', () => { shell.draw(); drawBlanks(true); if (memoryText) win.webContents.send('memory', memoryText); });
   const goHome = state.start === 'home', first = entries[0] || {};
   // One screen starts on the browser; several start as they were.
   addPane(shell, url ? { url } : { ...(count > 1 && !goHome ? first : {}), url: goHome ? null : state.url });
@@ -549,7 +604,7 @@ function openWindow(url, ses = null) {
   win.on('focus', () => {
     last = shell;
     selectFront(shell);
-    (shell.box?.getVisible() ? shell.box : front(shell)).webContents.focus();
+    if (shell.box?.getVisible()) shell.box.webContents.focus(); else focusFront(shell);
   });
   win.on('closed', () => {
     nativeTheme.off('updated', paint);
@@ -574,7 +629,7 @@ function openWindow(url, ses = null) {
   lock(win.webContents);
   win.loadFile(file('strip.html'));
   win.show();
-  front(shell).webContents.focus();
+  focusFront(shell);
   return shell;
 }
 
@@ -592,6 +647,7 @@ function toggle() {
 
 // The page's address; for the error page, the address that failed.
 function addressOf(wc) {
+  if (asleep.has(wc)) return asleep.get(wc).url;
   const url = wc.getURL();
   if (/^(https?|chrome-extension):/.test(url)) return url;
   return (url.startsWith('file:') && new URL(url).searchParams.get('url')) || '';
@@ -613,9 +669,13 @@ async function boxOf(shell) {
   await shell.boxReady;
   return shell.box;
 }
-async function openBox(shell, mode) {
-  if (!shell) return;
-  if (mode === 'address' && !isHidden('url') && state.toolbar !== false && !shell.full) {
+// Whether what is on show has the toolbar's address field: the browser unless it is
+// hidden, and the others if they are set to.
+const hasField = (shell) => (shell.side === 'browser' ? !isHidden('url') : !!siteOf(shell.side)?.address) && state.toolbar !== false && !shell.full;
+async function openBox(shell, mode, site) {
+  if (!shell || (mode === 'find' && asleep.has(front(shell).webContents))) return;
+  shell.changing = site || null; // the site whose address is being changed
+  if (mode === 'address' && hasField(shell)) {
     closeBox(shell);
     shell.win.webContents.focus();
     shell.win.webContents.send('type');
@@ -627,7 +687,7 @@ async function openBox(shell, mode) {
   shell.layout(); // over the selected screen
   box.setVisible(true);
   box.webContents.focus();
-  box.webContents.send('open', { mode, value: mode === 'address' ? addressOf(shell.page.webContents) : '' });
+  box.webContents.send('open', { mode, value: site ? site.url : mode === 'address' ? addressOf(shell.page.webContents) : '', hint: site && `New address for ${site.name}` });
 }
 // Without giving the keyboard back to the page.
 function hideBox(shell) {
@@ -643,16 +703,20 @@ function closeBox(shell, leaveFocus) {
     shell.box.setVisible(false);
     shell.layout();
     shell.win.webContents.send('menu-closed');
-    if (!leaveFocus) front(shell).webContents.focus();
+    if (!leaveFocus) focusFront(shell);
     return;
   }
   front(shell).webContents.stopFindInPage('keepSelection');
   shell.box?.setVisible(false);
-  front(shell).webContents.focus();
+  focusFront(shell);
 }
 const fromBox = (e) => [...shells].find((s) => s.box?.webContents === e.sender);
 ipcMain.on('go', (e, text) => {
   const shell = fromBox(e);
+  if (shell?.changing && !shell.menu) {
+    if (changeAddress(shell, shell.changing.id, String(text))) return;
+    return shell.box.webContents.send('open', { mode: 'site', value: '', hint: 'That isn\u2019t a web address. Try something like reddit.com' });
+  }
   const url = shell && toUrl(String(text));
   if (!url) return;
   closeBox(shell);
@@ -708,7 +772,7 @@ const strip = (name, run) => ipcMain.on(name, (e, i) => {
   const shell = [...shells].find((s) => s.win.webContents === e.sender);
   if (shell) run(shell, i);
 });
-strip('fold', (shell) => { foldToolbar(); front(shell).webContents.focus(); });
+strip('fold', (shell) => { foldToolbar(); focusFront(shell); });
 let muted = false; // never remembered: Perch always starts with other apps audible
 strip('mute', (shell) => mute.set(!mute.isOn(), (on) => { muted = on; redraw(); }, (why) => dialog.showMessageBox(shell.win, {
   message: 'Other apps could not be muted', detail: why || 'The helper stopped unexpectedly.',
@@ -737,7 +801,7 @@ strip('chat', (shell) => {
   const list = off ? [...chatSites(hidden), host] : chatSites(hidden).filter((h) => h !== host);
   if (hidden) privateChat = list;
   change(hidden ? {} : { chatOff: list });
-  for (const s of shells) for (const w of pagesOf(s)) if (hostOf(w) === host && isPrivate(s, w) === hidden) chat.apply(w, off);
+  for (const s of shells) for (const w of pagesOf(s)) if (hostOf(w) === host && isPrivate(s, w) === hidden && !asleep.has(w)) chat.apply(w, off);
 });
 strip('pin', () => {
   change({ onTop: !onTop() });
@@ -771,17 +835,31 @@ strip('sidebar', () => setSidebar(!state.sidebar));
 strip('scores-open', (_shell, id) => { change({ scoresShut: scoresShut().includes(id) ? scoresShut().filter((l) => l !== id) : scores.known([...scoresShut(), id]) }); keepScores(); });
 // Right-clicking a red dot takes it away.
 strip('dot-menu', (shell, id) => Menu.buildFromTemplate([{ label: 'Mark as Read', click: () => {
-  if (id === 'messenger') unread.markRead(redraw);
-  else if (id === 'update') change({ updateSeen: update.now.version });
+  if (id === 'update') change({ updateSeen: update.now.version });
 } }]).popup({ window: shell.win }));
 strip('update', () => update.download(drawAll));
 strip('scores-refresh', (_shell, id) => scores.load(id, drawAll));
 strip('minimize', (shell) => shell.win.minimize());
 strip('fill', fill);
 strip('over', rise);
-strip('side', (shell, id) => show(shell, id));
+strip('side', (shell, id) => { if (id === shell.side) wake(front(shell).webContents); else show(shell, id); });
+strip('wake', (shell, i) => { const pane = shell.panes[i]; if (pane) { select(shell, pane); wake(front(pane).webContents); } });
+strip('side-menu', (shell, id) => {
+  const site = siteOf(id);
+  if (!site) return;
+  const pane = id === 'messenger' ? shell.panes.find((p) => p.sides.messenger) : shell.pane, view = pane && viewOf(pane, id), sep = { type: 'separator' };
+  Menu.buildFromTemplate([
+    ...(id === 'messenger' && unread.any() ? [{ label: 'Mark as Read', click: () => unread.markRead(redraw) }, sep] : []),
+    ...(id === 'browser' ? [{ label: 'Change Address\u2026', click: () => { show(shell, id); openBox(shell, 'address'); } }] : []),
+    ...(site.url ? [{ label: 'Change Address\u2026', click: () => openBox(shell, 'site', site) }] : []), // Messenger and YouTube have their own
+    { label: 'Mute', type: 'checkbox', checked: isMuted(id), click: () => muteSite(id) },
+    asleep.has(view?.webContents) ? { label: 'Load Again', click: () => wake(view.webContents) } : { label: 'Suspend', enabled: canSuspend(view), click: () => { if (shell.panes.includes(pane)) suspend(pane, id); } },
+    ...(id === 'browser' ? [] : [sep, { label: 'Hide', click: () => { change({ hidden: [...hidden(), id] }); tidySites(); } }]),
+    ...(site.url ? [{ label: 'Remove', click: () => { change({ sites: sites().filter((s) => s.id !== id) }); tidySites(); } }] : []),
+  ]).popup({ window: shell.win });
+});
 strip('screens', setScreens);
-strip('screen', (shell, i) => { select(shell, shell.panes[i]); front(shell).webContents.focus(); });
+strip('screen', (shell, i) => { select(shell, shell.panes[i]); focusFront(shell); });
 strip('swap', (shell, [a, b]) => swap(shell, a, b));
 strip('enlarge', enlarge);
 strip('close-screen', (shell, i) => closeScreen(shell, shell.panes[i] || shell.pane));
@@ -819,22 +897,23 @@ strip('tip', (shell, tip) => {
   shell.tip.contentView.setImage(image);
   shell.tip.showInactive();
 });
-const goingOn = (run) => (shell) => { run(front(shell).webContents); front(shell).webContents.focus(); };
+const goingOn = (run) => (shell) => { run(front(shell).webContents); focusFront(shell); };
 strip('home', (shell) => { shell.page.webContents.loadURL(home()).catch(() => {}); shell.page.webContents.focus(); });
 strip('back', goingOn((wc) => wc.navigationHistory.goBack()));
 strip('forward', goingOn((wc) => wc.navigationHistory.goForward()));
-strip('reload', goingOn((wc) => wc.reload()));
-strip('leave', (shell) => front(shell).webContents.focus());
+strip('reload', goingOn(reload));
+strip('leave', (shell) => focusFront(shell));
 strip('type', (shell, text) => {
   const url = toUrl(String(text));
   if (!url) return;
+  if (shell.side !== 'browser') return goFrom.get(front(shell).webContents)?.(url);
   shell.page.webContents.loadURL(url).catch(() => {});
   shell.page.webContents.focus();
 });
 strip('ads', () => {
   change({ blockAds: state.blockAds === false });
   adblock.setEnabled(state.blockAds);
-  for (const s of shells) for (const wc of pagesOf(s)) wc.reload();
+  for (const s of shells) for (const wc of pagesOf(s)) if (!asleep.has(wc)) wc.reload();
 });
 // Uses the icon the page names, else the site's usual /favicon.ico.
 async function fillIcon(mark, named) {
@@ -845,9 +924,9 @@ async function fillIcon(mark, named) {
 }
 strip('add', async (shell) => {
   const wc = shell.page.webContents;
-  const url = wc.getURL();
+  const was = asleep.get(wc), url = was?.url || wc.getURL();
   if (!/^https?:/.test(url) || bookmarks().length >= MAX_BOOKMARKS || bookmarks().some((b) => b.url === url)) return;
-  const mark = { url, title: wc.getTitle() || new URL(url).hostname, icon: null, pinned: pinnedMarks().length < MAX_PINNED };
+  const mark = { url, title: was?.title || wc.getTitle() || new URL(url).hostname, icon: null, pinned: pinnedMarks().length < MAX_PINNED };
   const { icon } = shell.pane;
   change({ bookmarks: [...bookmarks(), mark] });
   await fillIcon(mark, icon);
@@ -865,6 +944,19 @@ strip('mark-menu', (shell, i) => {
   if (mark) Menu.buildFromTemplate([{ label: 'Copy Link', click: () => clipboard.writeText(mark.url) }, { label: 'Remove Bookmark', click: () => removeBookmark(mark) }]).popup({ window: shell.win });
 });
 
+// ---------- memory ----------
+
+let memoryText = '';
+// While it can be seen.
+function countMemory() {
+  if (isHidden('memory') || ![...shells].some(({ win }) => win.isVisible() && !win.isMinimized())) return;
+  memory.ask((bytes) => {
+    if (memory.text(bytes) === memoryText) return;
+    memoryText = memory.text(bytes);
+    for (const { win } of shells) if (!win.isDestroyed()) win.webContents.send('memory', memoryText);
+  });
+}
+
 // ---------- settings window ----------
 
 let settings = null;
@@ -876,7 +968,7 @@ function siteColor(shell) {
 }
 function drawSettings() {
   settings?.webContents.send('draw', { home: home(), start: state.start === 'home' ? 'home' : 'last', theme: themeOf(state.theme)?.id || 'site', themes: THEMES, icon: appicon.idOf(state.icon), icons: appicon.list(), ...toolbarChoices(), screens: last?.panes.length || 1, maxPinned: MAX_PINNED, marks: drawnMarks(), extensions: extensions.list(), sites: sites(), maxSites: sides.MOST, leagues: leagues(), allLeagues: scores.LEAGUES.map(({ id, name }) => ({ id, name })), sidebarSide: sidebarSide(),
-    width: last ? last.win.getContentSize()[0] : 700, site: siteColor(last), canAdd: bookmarks().length < MAX_BOOKMARKS, update: update.now }); // for the preview
+    width: last ? last.win.getContentSize()[0] : 700, site: siteColor(last), canAdd: bookmarks().length < MAX_BOOKMARKS, update: update.now, memory: memoryText }); // for the preview
 }
 function openSettings() {
   if (settings) return settings.show();
@@ -891,6 +983,36 @@ function openSettings() {
   lock(settings.webContents);
   settings.loadFile(file('settings.html'));
 }
+function dropSide(pane, id) {
+  const { shell } = pane, view = pane.sides[id];
+  if (pane.side === id) show(shell, 'browser', pane);
+  delete pane.sides[id];
+  shell.win.contentView.removeChildView(view);
+  view.webContents.close();
+}
+// After what the switch holds changes. A hidden side is closed, not just out of sight.
+function tidySites() {
+  for (const s of shells) {
+    for (const p of s.panes) for (const id of Object.keys(p.sides)) if (isHidden(id) || !siteOf(id)) dropSide(p, id);
+    hush(s);
+  }
+  buildMenu(); // it names the sites
+}
+// An added site keeps its place, and a name or icon of the person's own.
+function changeAddress(shell, id, text) {
+  const url = toSite(text), old = siteOf(id);
+  if (!url || !old) return false;
+  closeBox(shell);
+  change({ sites: sites().map((s) => (s.id !== id ? s : { ...s, url, name: s.name === sides.nameFor(old.url) ? sides.nameFor(url) : s.name, icon: s.icon.endsWith('-logo') ? 'globe' : s.icon })) });
+  for (const s of shells) for (const p of s.panes) if (p.sides[id]) {
+    const shown = p.side === id;
+    dropSide(p, id);
+    if (shown) show(s, id, p);
+  }
+  tidySites();
+  show(shell, id);
+  return true;
+}
 const fromSettings = (e) => !!settings && e.sender === settings.webContents;
 ipcMain.handle('apply-settings', (e, v) => {
   if (!fromSettings(e)) return null;
@@ -901,24 +1023,16 @@ ipcMain.handle('apply-settings', (e, v) => {
     sites: sides.list(v.sites), leagues: scores.known(Array.isArray(v.leagues) ? v.leagues : []), sidebarSide: String(v.sidebarSide),
     bookmarks: bookmarks().map((b) => Object.assign(b, { pinned: !!v.pinnedMarks?.includes(b.url) })) });
   appicon.use(state.icon, BrowserWindow.getAllWindows());
-  // A hidden side is closed, not just out of sight.
-  for (const s of shells) for (const p of s.panes) for (const id of Object.keys(p.sides)) if (isHidden(id) || !siteOf(id)) {
-    show(s, p.side === id ? 'browser' : p.side, p);
-    const view = p.sides[id];
-    delete p.sides[id];
-    s.win.contentView.removeChildView(view);
-    view.webContents.close();
-  }
+  tidySites();
   if (state.sidebar && isHidden('sidebar')) setSidebar(false);
   makeRoom();
   keepScores();
   listenForMessages().catch(console.error);
   for (const s of shells) s.paint();
-  buildMenu(); // it names the sites
   return url;
 });
-// The address of a site someone wants in the switch, or null.
-ipcMain.handle('read-site', (e, text) => (fromSettings(e) ? toSite(String(text)) : null));
+// The address and name of a site someone wants in the switch, or null.
+ipcMain.handle('read-site', (e, text) => { const url = fromSettings(e) && toSite(String(text)); return url ? { url, name: sides.nameFor(url) } : null; });
 ipcMain.on('open-store', (e) => { if (fromSettings(e)) openWindow(extensions.STORE); });
 ipcMain.on('extension-options', (e, id) => {
   const page = fromSettings(e) && extensions.list().find((x) => x.id === id)?.options;
@@ -938,13 +1052,13 @@ function target() {
 const zoom = (t, by) => t.wc.setZoomLevel(by ? Math.max(-7, Math.min(9, t.wc.getZoomLevel() + by)) : 0);
 // "Cmd" stands for Ctrl on Windows.
 const COMMANDS = {
-  address: ['Open Address Box', 'Cmd+L', (t) => { show(t.shell, 'browser'); openBox(t.shell, 'address'); }],
+  address: ['Open Address Box', 'Cmd+L', (t) => { if (t.shell && !hasField(t.shell)) show(t.shell, 'browser'); openBox(t.shell, 'address'); }],
   find: ['Find on Page', 'Cmd+F', (t) => openBox(t.shell, 'find')],
   back: ['Back', 'Cmd+[', (t) => t.wc.navigationHistory.goBack()],
   forward: ['Forward', 'Cmd+]', (t) => t.wc.navigationHistory.goForward()],
   home: ['Home', 'Shift+Cmd+H', (t) => { show(t.shell, 'browser'); t.shell.page.webContents.loadURL(home()).catch(() => {}); }],
   settings: ['Settings…', 'Cmd+,', () => openSettings()],
-  reload: ['Reload', 'Cmd+R', (t) => t.wc.reload()],
+  reload: ['Reload', 'Cmd+R', (t) => reload(t.wc)],
   zoomIn: ['Zoom In', 'Cmd+=', (t) => zoom(t, 0.5)],
   zoomOut: ['Zoom Out', 'Cmd+-', (t) => zoom(t, -0.5)],
   zoomReset: ['Actual Size', 'Cmd+0', (t) => zoom(t, 0)],
@@ -1014,6 +1128,7 @@ function buildMenu() {
 
 function wirePage(wc, win) {
   wireKeys(wc, win);
+  wc.on('did-start-navigation', (d) => { if (d.isMainFrame) roused(wc); });
   // A press inside a screen selects it. Not its focus, which a page can take by itself.
   wc.on('before-mouse-event', (_e, m) => { const pane = m.type === 'mouseDown' && paneOf(wc); if (pane) select(pane.shell, pane); });
   wc.setWindowOpenHandler(({ url, disposition }) => {
@@ -1168,6 +1283,8 @@ app.whenReady().then(async () => {
   });
   if (!last) openWindow();
   keepScores();
+  countMemory();
+  setInterval(countMemory, 2000);
   update.check(drawAll);
   setInterval(() => update.check(drawAll), 6 * 60 * 60 * 1000);
   setTimeout(() => listenForMessages().catch(console.error), 4000); // after the page has had its start

@@ -39,7 +39,7 @@ perch.onOpen((d) => {
     if (d.refresh) return at < 0 ? undefined : menu.children[at]?.focus({ focusVisible: true });
   }
   q.value = mode === 'menu' ? d.field : d.value;
-  q.placeholder = mode === 'find' ? 'Find on this page' : 'Search Google or type a URL';
+  q.placeholder = d.hint || (mode === 'find' ? 'Find on this page' : 'Search Google or type a URL');
   q.setAttribute('aria-label', q.placeholder);
   q.focus();
   q.select();

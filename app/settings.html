@@ -44,6 +44,7 @@
   #sample > div:last-child { padding-bottom: 4px; }
   #sample .top { gap: 8px; padding: 0 14px; height: 16px; }
   #sample .top i { width: 12px; height: 12px; border-radius: 50%; }
+  #sample .top span { margin-left: auto; font-size: 11px; opacity: .75; }
   #sample .top.tall { height: 28px; }
   #sample b { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 6px; }
   #sample img { width: 16px; height: 16px; }
@@ -78,6 +79,7 @@
   #add-site { display: flex; gap: 8px; margin: 12px 0 6px; }
   #add-site input { flex: 1; }
   #sites input[type=text] { flex: 1; min-width: 0; height: 28px; padding: 0 8px; }
+  #sites .has-address { flex: none; font-size: 12px; color: var(--soft); }
   #sites .change { border: 1px solid var(--line); }
   #sites [disabled] { opacity: .35; }
   #picker { height: auto; padding: 8px 0; display: grid; grid-template-columns: repeat(auto-fill, 34px); gap: 4px; justify-content: start; }
@@ -162,6 +164,6 @@
 <template id="extension"><li><svg><use href="#puzzle-piece"/></svg><span></span><button class="options" title="Options"><svg><use href="#sliders-horizontal"/></svg></button><button class="remove" title="Remove"><svg><use href="#trash"/></svg></button></li></template>
 <template id="action"><li role="radiogroup"><svg><use/></svg><span></span><div class="places"></div></li></template>
 <template id="row"><li><input type="checkbox"><svg><use href="#globe"/></svg><span></span><button><svg><use href="#trash"/></svg></button></li></template>
-<template id="site"><li><input type="checkbox"><button class="change"><svg><use/></svg></button><button class="up" title="Move up" aria-label="Move up"><svg><use href="#caret-up"/></svg></button><button class="remove" title="Remove"><svg><use href="#trash"/></svg></button></li></template>
+<template id="site"><li><input type="checkbox"><button class="change"><svg><use/></svg></button><label class="has-address"><input type="checkbox">Address bar</label><button class="up" title="Move up" aria-label="Move up"><svg><use href="#caret-up"/></svg></button><button class="remove" title="Remove"><svg><use href="#trash"/></svg></button></li></template>
 <script src="fit.js"></script>
 <script src="settings.js"></script>

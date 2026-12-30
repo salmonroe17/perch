@@ -21,7 +21,7 @@ function fit(d, width) {
   const sides = d.sites.filter(others).map((s) => s.id);
   const more = () => first.length + acts.length < all.length || extensionsAt(d, 'menu').length > 0 || sides.length < d.sites.filter(others).length;
   const moreMarks = () => shows('bookmarks') && (marks.length < d.marks.length || (d.groupMarks && canAdd(d)));
-  const places = { back: d.side !== 'messenger' && shows('back'), forward: d.side !== 'messenger' && shows('forward'), url: d.side === 'browser' && shows('url'), settings: shows('settings'), update: !!d.update.version && shows('update') }; // only there when there is one
+  const places = { back: d.side !== 'messenger' && shows('back'), forward: d.side !== 'messenger' && shows('forward'), url: d.side === 'browser' ? shows('url') : !!d.sites.find((s) => s.id === d.side)?.address, settings: shows('settings'), update: !!d.update.version && shows('update') }; // only there when there is one
   const add = () => canAdd(d) && !moreMarks();
   const line = () => marks.length > 0 || moreMarks() || add();
   // Each button takes 32, the line 13, the address field 64, each side and each screen 28, as does the sound's button beside them.

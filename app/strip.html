@@ -12,7 +12,9 @@
   button:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
   button:focus-visible { outline: 2px solid currentColor; }
   svg { width: 16px; height: 16px; fill: currentColor; flex: none; }
-  #fold { width: 32px; height: 16px; margin-left: auto; }
+  #fold { width: 32px; height: 16px; }
+  #memory-used { margin-left: auto; padding-right: 4px; font-size: 11px; font-variant-numeric: tabular-nums; opacity: .75; }
+  #memory-used[hidden] + #fold { margin-left: auto; }
   body.filled #drag, body.filled #bar { -webkit-app-region: no-drag; } /* nowhere to drag it, and a dragging area hides the pointer from the page */
   #lights { display: flex; gap: 8px; -webkit-app-region: no-drag; }
   #lights button { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 .5px #0003; }
@@ -67,6 +69,14 @@
   #bar .shut-quad:hover { background: #d70015; }
   .shut-quad svg { width: 8px; height: 8px; }
   #quads button.onto { outline: 2px solid currentColor; } /* where a dragged one would land */
+  /* On a muted site's icon. */
+  #sides .quiet { display: none; position: absolute; right: -1px; bottom: -1px; width: 9px; height: 9px; padding: 2px; border-radius: 50%; background: #1c1c1e; fill: #fff; box-shadow: 0 0 0 1px #ffffff80; }
+  #sides .muted .quiet { display: block; }
+  /* Where a suspended page was. */
+  .blank { position: absolute; flex-direction: column; gap: 4px; padding: 16px; box-sizing: border-box; border-radius: 0; font-size: 13px; overflow: hidden; }
+  .blank:hover { background: color-mix(in srgb, currentColor 5%, transparent); }
+  .blank b, .blank span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .blank span { opacity: .75; }
   #update { position: relative; }
   #messenger.new::after, #update.new::after { content: ''; position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: #ff3b30; box-shadow: 0 0 0 1.5px #fff; }
   #bar #messenger.new { opacity: 1; }
@@ -116,7 +126,7 @@
   <button id="close" data-tip="Close" aria-label="Close"><svg><use href="#x-bold"/></svg></button>
   <button id="minimize" data-tip="Minimize" aria-label="Minimize"><svg><use href="#minus-bold"/></svg></button>
   <button id="fill"><svg><use/></svg></button>
-</div><button id="fold"><svg><use href="#caret-up"/></svg></button></div>
+</div><span id="memory-used"></span><button id="fold"><svg><use href="#caret-up"/></svg></button></div>
 <div id="bar" class="shut" hidden><div class="row">
   <button id="screens"><svg><use/></svg></button>
   <div id="quads" class="group">
@@ -151,6 +161,7 @@
   <button id="update"><svg><use href="#download-simple"/></svg></button>
   <button id="settings" data-tip="Settings" aria-label="Settings"><svg><use href="#gear-six"/></svg></button>
 </div></div>
+<div id="blanks"></div>
 <aside id="sidebar-panel" aria-label="Sidebar" hidden><p id="no-sports">Pick sports in Settings.</p></aside>
 <template id="scores"><section>
   <h2><button class="scores-toggle"><svg><use href="#caret-down"/></svg></button><button class="scores-refresh"><svg><use href="#arrow-clockwise"/></svg></button></h2>

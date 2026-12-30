@@ -41,7 +41,7 @@ function placeExtensions() {
 function screenItems() {
   const button = (id, more) => ({ id, label: NAMES[id] || $(id).dataset.tip, icon: $(id).querySelector('use').getAttribute('href').slice(1), disabled: $(id).disabled, ...more });
   const beside = drawn.side === 'messenger';
-  return [...drawn.sites.filter((s) => !drawn.hidden.includes(s.id)).map(({ id, name, icon }, i) => ({ id: 'side:' + id, label: name, sub: i < 9 ? drawn.siteKeys + (i + 1) : '', icon, pressed: drawn.side === id })),
+  return [...drawn.sites.filter((s) => !drawn.hidden.includes(s.id)).map(({ id, name, icon }, i) => ({ id: 'side:' + id, label: name, sub: drawn.mutedSites.includes(id) ? 'Muted' : i < 9 ? drawn.siteKeys + (i + 1) : '', icon, pressed: drawn.side === id })),
     ...(beside ? [] : [button('back'), button('forward')]), button('reload'), ...(drawn.side === 'browser' ? [button('home')] : []), ...(beside ? [] : [button('chat', { pressed: drawn.chatOff })]),
     { id: 'sound', label: 'Keep the sound on this screen', icon: 'speaker-high', pressed: drawn.held && drawn.heard === drawn.at },
     { id: 'enlarge', label: drawn.big ? 'Show all screens' : 'Fill the window', icon: drawn.big ? 'grid-four' : 'corners-out' },
@@ -58,7 +58,7 @@ function menuItems(kind) {
     return [{ id: 'hear:-1', label: 'Whichever screen I pick', icon: 'speaker-high', pressed: !drawn.held },
       ...drawn.names.map((name, i) => ({ id: 'hear:' + i, label: `Q${i + 1}${name ? ': ' + name : ''}`, icon: 'speaker-high', pressed: drawn.held && drawn.heard === i }))];
   }
-  const items = drawn.sites.filter(({ id }) => $(id).hidden && !drawn.hidden.includes(id)).map(({ id, name, icon }) => ({ id: 'side:' + id, label: name, icon }));
+  const items = drawn.sites.filter(({ id }) => ($(id).hidden && !drawn.hidden.includes(id)) || (id === 'browser' && $('sides').hidden && drawn.mutedSites.includes(id))).map(({ id, name, icon }) => ({ id: 'side:' + id, label: name, icon, sub: drawn.mutedSites.includes(id) ? 'Muted' : '' }));
   items.push(...actionsHere(drawn).filter((id) => $(id).hidden).map((id) => ({
     id, label: NAMES[id] || $(id).dataset.tip, icon: $(id).querySelector('use').getAttribute('href').slice(1),
     pressed: $(id).getAttribute('aria-pressed') === null ? null : $(id).getAttribute('aria-pressed') === 'true',
@@ -100,6 +100,7 @@ perch.onMenuClosed(() => { shut = { kind: open, at: performance.now() }; open = 
 perch.onPick(({ id, right }) => {
   const [kind, rest] = id.split(/:(.*)/);
   if (kind === 'mark') perch.send(right ? 'mark-menu' : 'visit', Number(rest));
+  else if (kind === 'side' && right) perch.send('side-menu', rest);
   else if (right) return;
   else if (kind === 'ext') buttonOf(rest)?.click();
   else if (kind === 'side') perch.send('side', rest);
@@ -112,16 +113,27 @@ let address = '';
 let was = innerWidth;
 addEventListener('resize', () => { if (drawn && innerWidth !== was) { was = innerWidth; draw(drawn); } });
 perch.onDraw(draw);
+perch.onMemory((text) => { $('memory-used').textContent = text; });
+// Suspended pages, each until it is pressed.
+perch.onBlanks((list) => $('blanks').replaceChildren(...list.map(({ x, y, width, height, at, title }) => {
+  const b = Object.assign(document.createElement('button'), { className: 'blank' });
+  Object.assign(b.style, { left: x + 'px', top: y + 'px', width: width + 'px', height: height + 'px' });
+  b.append(Object.assign(document.createElement('b'), { textContent: title || '' }), Object.assign(document.createElement('span'), { textContent: 'Suspended. Click to load it again.' }));
+  b.onclick = () => perch.send('wake', at);
+  return b;
+})));
 const dotMenu = (e) => { const b = e.currentTarget; if (b.classList.contains('new')) { e.preventDefault(); perch.send('dot-menu', b.id); } };
 let sitesDrawn = '';
 function siteButton({ id, name, icon: glyph }) {
   const b = document.createElement('button'), svg = $('home').querySelector('svg').cloneNode(true);
   b.id = id;
-  b.append(svg);
+  const quiet = svg.cloneNode(true);
+  quiet.classList.add('quiet');
+  quiet.querySelector('use').setAttribute('href', '#speaker-slash-bold');
+  b.append(svg, quiet);
   icon(b, glyph);
-  label(b, name);
   b.onclick = () => perch.send('side', id);
-  b.oncontextmenu = dotMenu;
+  b.oncontextmenu = (e) => { e.preventDefault(); perch.send('side-menu', id); };
   return b;
 }
 function draw(d) {
@@ -131,6 +143,7 @@ function draw(d) {
   label($('fold'), d.open ? 'Hide toolbar' : 'Show toolbar');
   $('fold').setAttribute('aria-expanded', d.open);
   $('lights').hidden = !d.windowButtons;
+  $('memory-used').hidden = d.hidden.includes('memory');
   $('drag').style.height = d.strip + 'px';
   $('bar').classList.toggle('two', d.twoRows);
   document.body.classList.toggle('filled', d.filled);
@@ -152,9 +165,13 @@ function draw(d) {
     sitesDrawn = sites;
     $('sides').replaceChildren(...d.sites.map(siteButton));
   }
-  for (const { id } of d.sites) $(id).setAttribute('aria-pressed', d.side === id);
+  for (const { id, name } of d.sites) {
+    const muted = d.mutedSites.includes(id);
+    $(id).setAttribute('aria-pressed', d.side === id);
+    $(id).classList.toggle('muted', muted);
+    label($(id), [name + (id === 'messenger' && d.unread ? ': new message' : ''), ...(muted ? ['muted'] : []), ...(d.asleepSites.includes(id) ? ['suspended'] : [])].join(', '));
+  }
   $('messenger').classList.toggle('new', d.unread);
-  label($('messenger'), d.unread ? 'Messenger: new message' : 'Messenger');
   $('quads').hidden = d.screens < 2;
   quads.forEach((b, i) => {
     b.parentElement.hidden = i >= d.screens;

@@ -47,13 +47,18 @@ const MOST = 10;
 function list(saved) {
   const found = new Map();
   for (const s of Array.isArray(saved) ? saved : []) {
-    const own = BUILT_IN.find((b) => b.id === s?.id), icon = /^[a-z-]{1,40}$/.test(s?.icon || '') ? s.icon : own?.icon || 'globe';
-    if (own) found.set(own.id, { ...own, icon });
-    else if (/^site-[a-z0-9]{1,16}$/.test(s?.id) && /^https?:$/.test(parse(s.url)?.protocol)) found.set(s.id, { id: s.id, name: String(s.name || '').trim().slice(0, 40) || new URL(s.url).hostname, icon, url: s.url });
+    const own = BUILT_IN.find((b) => b.id === s?.id), icon = /^[a-z-]{1,40}$/.test(s?.icon || '') ? s.icon : own?.icon || 'globe', address = s?.address === true && own?.id !== 'browser' ? { address: true } : {}; // shows the address field
+    if (own) found.set(own.id, { ...own, icon, ...address });
+    else if (/^site-[a-z0-9]{1,16}$/.test(s?.id) && /^https?:$/.test(parse(s.url)?.protocol)) found.set(s.id, { id: s.id, name: String(s.name || '').trim().slice(0, 40) || new URL(s.url).hostname, icon, url: s.url, ...address });
   }
   for (const b of BUILT_IN) if (!found.has(b.id)) found.set(b.id, b);
   return [found.get('browser'), ...[...found.values()].filter((s) => s.id !== 'browser')].slice(0, MOST);
 }
+// "Reddit" for www.reddit.com
+function nameFor(url) {
+  const host = new URL(url).hostname, word = host.replace(/^www\./, '').split('.').slice(0, -1).at(-1) || host;
+  return word[0].toUpperCase() + word.slice(1);
+}
 const open = (entry) => ({ messenger, youtube })[entry.id] || custom(entry.url);
 
-module.exports = { messenger, parse, list, open, MOST };
+module.exports = { messenger, parse, list, nameFor, open, MOST };

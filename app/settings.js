@@ -2,10 +2,10 @@ const $ = (id) => document.getElementById(id);
 const HINT = `New windows open here. ${navigator.platform.startsWith('Win') ? 'Ctrl+Shift' : 'Shift+Cmd'}+H goes home.`;
 // What the toolbar can hold, in its order. The ones marked true can also go in its dropdown.
 const ITEMS = [['screens', 'Screens', 'grid-four', true], ['back', 'Back', 'arrow-left'], ['forward', 'Forward', 'arrow-right'], ['reload', 'Refresh', 'arrow-clockwise', true],
-  ['home', 'Home', 'house', true], ['url', 'Address', 'globe'], ['pin', 'Float on top', 'push-pin-fill', true], ['sidebar', 'Sidebar', 'sidebar-simple', true], ['mute', 'Mute other apps', 'headphones', true],
+  ['home', 'Home', 'house', true], ['url', 'Browser\u2019s address', 'globe'], ['pin', 'Float on top', 'push-pin-fill', true], ['sidebar', 'Sidebar', 'sidebar-simple', true], ['mute', 'Mute other apps', 'headphones', true],
   ['ads', 'Ad blocker', 'shield-check', true], ['popups', 'Pop-up blocker', 'prohibit', true], ['chat', 'Hide chat', 'chat-circle', true],
   ['history', 'History', 'clock-counter-clockwise', true], ['incognito', 'Incognito', 'detective', true],
-  ['bookmarks', 'Bookmarks', 'bookmarks-simple'], ['add', 'Add bookmark', 'plus'], ['update', 'New version', 'download-simple'], ['settings', 'Settings', 'gear-six']];
+  ['bookmarks', 'Bookmarks', 'bookmarks-simple'], ['add', 'Add bookmark', 'plus'], ['update', 'New version', 'download-simple'], ['settings', 'Settings', 'gear-six'], ['memory', 'Memory used', 'memory']];
 const PLACES = [['bar', 'Toolbar'], ['menu', 'Dropdown'], ['off', 'Hidden']];
 let items = ITEMS; // with the extensions, once they are known
 function drawItems(extensions) {
@@ -113,14 +113,19 @@ const SITE_ICONS = ['globe', 'messenger-logo', 'youtube-logo', 'twitch-logo', 'd
   'basketball', 'football', 'baseball', 'hockey', 'soccer-ball', 'trophy', 'television', 'play-circle', 'film-slate', 'music-notes', 'radio', 'chat-circle', 'envelope-simple', 'calendar-blank', 'newspaper', 'shopping-cart', 'chart-line-up', 'game-controller', 'star', 'heart', 'fire', 'lightning', 'house'];
 let picks = [], off = new Set(), choosing = null; // the site whose icon is being chosen
 const edited = () => { $('done').textContent = ''; update(); };
+const hasAddress = () => picked('place-url') !== 'off';
 function drawSites() {
   $('sites').replaceChildren(...picks.flatMap((s, i) => {
     const row = $('site').content.cloneNode(true).firstElementChild;
-    const [show] = row.querySelectorAll('input'), [change, up, remove] = row.querySelectorAll('button');
+    const [show, bar] = row.querySelectorAll('input'), [change, up, remove] = row.querySelectorAll('button');
     show.checked = !off.has(s.id);
     show.disabled = s.id === 'browser';
     show.setAttribute('aria-label', `Show ${s.name}`);
     show.oninput = () => { if (show.checked) off.delete(s.id); else off.add(s.id); };
+    // The browser's is also among the toolbar's buttons.
+    bar.checked = s.id === 'browser' ? hasAddress() : !!s.address;
+    bar.setAttribute('aria-label', `Show the address of ${s.name}`);
+    bar.oninput = () => { if (s.id === 'browser') place('url', bar.checked ? 'bar' : 'off'); else if (bar.checked) s.address = true; else delete s.address; };
     change.querySelector('use').setAttribute('href', '#' + s.icon);
     change.title = 'Change icon';
     change.setAttribute('aria-label', `Change the icon of ${s.name}`);
@@ -160,11 +165,11 @@ $('add-site').onsubmit = async (e) => {
   const say = (text) => { $('site-note').textContent = text; };
   if (!$('site-url').value.trim()) return;
   if (picks.length >= known.maxSites) return say(`The switch holds up to ${known.maxSites}. Remove one first.`);
-  const url = await perch.readSite($('site-url').value);
-  if (!url) return say('That isn\u2019t a web address. Try something like reddit.com');
-  const word = new URL(url).hostname.replace(/^www\./, '').split('.').slice(0, -1).at(-1) || new URL(url).hostname;
+  const found = await perch.readSite($('site-url').value);
+  if (!found) return say('That isn\u2019t a web address. Try something like reddit.com');
+  const { url, name } = found, logo = name.toLowerCase() + '-logo';
   const id = 'site-' + Math.random().toString(36).slice(2, 10);
-  picks.push({ id, name: word[0].toUpperCase() + word.slice(1), icon: SITE_ICONS.includes(word + '-logo') ? word + '-logo' : 'globe', url });
+  picks.push({ id, name, icon: SITE_ICONS.includes(logo) ? logo : 'globe', url });
   $('site-url').value = '';
   say('');
   choosing = id; // its icon is the next thing to pick
@@ -228,6 +233,7 @@ function update() {
   const grouped = $('group-marks').checked, full = boxes('marks', true).length >= maxPinned;
   $('marks').classList.toggle('off', grouped);
   for (const b of document.querySelectorAll('#marks input')) b.disabled = grouped || (full && !b.checked);
+  if (picks.length) $('sites').querySelector('.has-address input').checked = hasAddress();
   $('apply').disabled = !changed();
   $('theme-name').textContent = themes.find((t) => t.id === picked('theme'))?.name || '';
   drawPreview();
@@ -258,7 +264,7 @@ function drawPreview() {
   const rest = [...acts(false), ...['sidebar'].filter((id) => f.acts.includes(id)).map(button), /* last of them, as in strip.html */ ...extensionsAt(d, 'bar').map((id) => glyph('puzzle-piece', known.extensions.find((x) => x.id === id).icon)), ...on(f.more, glyph('dots-three')),
     ...on(f.line, has('div', 'line')), ...f.marks.map((i) => glyph('globe', d.marks[i].icon)), ...on(f.moreMarks, glyph('bookmarks-simple')), ...on(f.add, glyph('plus')),
     ...on(now.twoRows, has('div', 'gap')), ...['update', 'settings'].filter((id) => f.places[id]).map(button)];
-  const top = has('div', now.windowButtons ? 'top tall' : 'top', ...on(now.windowButtons, ...['#ff5f57', '#febc2e', '#28c840'].map((c) => { const i = has('i', ''); i.style.background = c; return i; })));
+  const top = has('div', now.windowButtons ? 'top tall' : 'top', ...on(now.windowButtons, ...['#ff5f57', '#febc2e', '#28c840'].map((c) => { const i = has('i', ''); i.style.background = c; return i; })), ...on(!now.hidden.includes('memory'), has('span', '', known.memory)));
   const sample = $('sample');
   sample.replaceChildren(top, ...(now.twoRows ? [has('div', '', ...start), has('div', '', ...rest)] : [has('div', '', ...start, ...rest)]));
   sample.style.cssText = `width: ${width}px; zoom: ${Math.min(1, $('preview').clientWidth / width)}`;

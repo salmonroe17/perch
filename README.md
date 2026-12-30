@@ -77,7 +77,11 @@ The buttons that matter most sit right on the toolbar:
 
 Jump between the browser, Messenger, YouTube and Twitch with one click. **Make it yours**
 in Settings, then Sites: add any website, pick its icon, change the order, or hide the
-ones you don't use.
+ones you don't use. You can also give any of them an address bar there.
+
+**Right-click** one to mute it, or to suspend it: its page unloads to free up memory, and
+comes back where it was when you click it. The number beside the arrow at the top right is
+how much memory Perch is using.
 
 <p>
   <img src="docs/images/messenger.png" width="48%" alt="Messenger in Perch, at Facebook's sign-in page">
