@@ -160,6 +160,7 @@ function draw(d) {
   $('ads').setAttribute('aria-pressed', d.ads);
   icon($('mute'), d.muted ? 'headphones-fill' : 'headphones');
   icon($('popups'), d.popupsBlocked ? 'prohibit-fill' : 'prohibit');
+  icon($('stay'), d.staying ? 'lock-simple-fill' : 'lock-simple-open');
   label($('mute'), d.muted ? 'Other apps are muted' : 'Mute other apps');
   $('mute').setAttribute('aria-pressed', d.muted);
   icon($('chat'), d.chatOff ? 'chat-circle-slash-fill' : 'chat-circle');
@@ -207,6 +208,9 @@ function draw(d) {
   $('pin').setAttribute('aria-pressed', d.onTop);
   label($('popups'), d.popupsBlocked ? 'New tabs and windows are blocked' : 'New tabs and windows are allowed');
   $('popups').setAttribute('aria-pressed', d.popupsBlocked);
+  label($('stay'), d.staying ? 'Pages only change when you click' : 'Pages can change by themselves');
+  $('stay').setAttribute('aria-pressed', d.staying);
+  label($('overlay'), 'Clear what covers the page');
   // Sized to the bar, so a gradient isn't stretched down behind the page.
   document.body.style.background = d.theme ? `${d.theme} 0 0 / 100% ${d.strip + d.bar}px no-repeat` : '';
   $('back').disabled = !d.canBack;
@@ -276,6 +280,8 @@ $('sidebar').onclick = () => perch.send('sidebar');
 $('pin').onclick = () => perch.send('pin');
 $('mute').onclick = () => perch.send('mute');
 $('popups').onclick = () => perch.send('popups');
+$('stay').onclick = () => perch.send('stay');
+$('overlay').onclick = () => perch.send('overlay');
 $('chat').onclick = () => perch.send('chat');
 $('more').onclick = () => toggleMenu('actions');
 $('history').onclick = () => toggleMenu('history');

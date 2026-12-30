@@ -2,9 +2,9 @@
 // settings both use this, so they always agree.
 // Beside another site, only the buttons that mean something there are shown.
 // Bookmarks and extensions always are.
-const BESIDE_MESSENGER = ['screens', 'reload', 'pin', 'sidebar', 'mute'], BESIDE = [...BESIDE_MESSENGER, 'ads', 'chat'];
+const BESIDE_MESSENGER = ['screens', 'reload', 'pin', 'sidebar', 'mute'], BESIDE = [...BESIDE_MESSENGER, 'ads', 'overlay', 'chat'];
 // The buttons a person can move into the dropdown.
-const ACTIONS = ['screens', 'reload', 'home', 'pin', 'sidebar', 'mute', 'ads', 'popups', 'chat', 'history', 'incognito'];
+const ACTIONS = ['screens', 'reload', 'home', 'pin', 'sidebar', 'mute', 'ads', 'popups', 'stay', 'overlay', 'chat', 'history', 'incognito'];
 const FIRST_ROW = ['screens', 'reload', 'home']; // with two rows, the rest are on the second
 const actionsHere = (d) => (d.side === 'browser' ? ACTIONS : d.side === 'messenger' ? BESIDE_MESSENGER : BESIDE).filter((id) => !d.hidden.includes(id) && (id !== 'mute' || d.canMute));
 const canAdd = (d) => d.canAdd && d.side === 'browser' && !d.hidden.includes('add');

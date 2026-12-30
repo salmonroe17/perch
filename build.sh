@@ -36,6 +36,8 @@ if [[ "$1" == test-old ]]; then
 fi
 if [[ "$1" == test* ]]; then # a failed test must never go on to install
   node dev/screens.mjs "${@:2:1}" || exit 1
+  node dev/stay-test.mjs "${@:2:1}" || exit 1
+  node dev/overlay-test.mjs "${@:2:1}" || exit 1
   exec node dev/test.mjs "${@:2}"
 fi
 ARCH=arm64 VERSION=()

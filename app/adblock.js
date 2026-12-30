@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { ElectronBlocker, Request } = require('@ghostery/adblocker-electron');
 const { parse } = require('tldts-experimental');
+const twitch = require('./twitch');
 
 const DAY = 24 * 60 * 60 * 1000;
 const cachePath = () => path.join(app.getPath('userData'), 'filters.bin');
@@ -80,6 +81,7 @@ ipcMain.on('adblock-scripts', (e, url) => {
       url, hostname: hostname || '', domain: domain || '',
       getBaseRules: false, getExtendedRules: false, getRulesFromHostname: true, getRulesFromDOM: false,
     });
+    if (wanted) scripts = [...scripts, ...twitch.scriptsFor(hostname || '')];
   } catch (err) { console.error(err); }
   e.returnValue = scripts; // setting this replies at once, so only set it once
 });

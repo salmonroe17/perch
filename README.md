@@ -63,6 +63,8 @@ The buttons that matter most sit right on the toolbar:
 | :-: | --- | --- |
 | <img src="docs/images/icons/pin.svg" width="40" alt=""> | **Stay on top** | Keeps Perch above everything, even full-screen apps. Turn it off and it acts like a normal window. |
 | <img src="docs/images/icons/popups.svg" width="40" alt=""> | **Block new tabs and windows** | Stops links and ads from opening anything new. On streaming sites this helps the most. |
+| <img src="docs/images/icons/stay.svg" width="40" alt=""> | **Lock the page** | Stops a page from sending you somewhere else by itself. It only moves when you click a link or button. |
+| <img src="docs/images/icons/overlay.svg" width="40" alt=""> | **Clear what covers the page** | Removes boxes like "turn off your ad blocker" and see-through layers over the video. Refresh to bring them back. |
 | <img src="docs/images/icons/screens.svg" width="40" alt=""> | **Split into screens** | Shows one, two, three or four pages at once, each with its own site. |
 | <img src="docs/images/icons/ads.svg" width="40" alt=""> | **Block ads** | An ad blocker is built in, with nothing to install. |
 | <img src="docs/images/icons/mute.svg" width="40" alt=""> | **Mute other apps** | Silences every other app on your computer, so you only hear the game. |
@@ -143,8 +145,8 @@ On a Mac, run `./build.sh`, which puts Perch in `~/Applications` (`./build.sh in
 
 ## First launch
 
-Perch starts with a home page, four bookmarks, and the uBlock Origin Lite and
-Bitwarden extensions, which it downloads from the Chrome Web Store. Change or remove any of
+Perch starts with a home page, four bookmarks, and the uBlock Origin Lite, Bitwarden and
+SponsorBlock (skips sponsors in YouTube videos) extensions, which it downloads from the Chrome Web Store. Change or remove any of
 them in Settings. To give your own copies a different start, edit
 [`app/defaults.json`](app/defaults.json) before building.
 
@@ -171,6 +173,9 @@ Perch needs that to silence them, and never records anything.
 - You stay signed in to Messenger, YouTube, Twitch and other sites after closing Perch.
 - Scores come from ESPN and refresh every 20 seconds during games, only while
   the sidebar is open.
+- Settings, then General, can also block Twitch's video ads, using VAFT from
+  [TwitchAdSolutions](https://github.com/pixeltris/TwitchAdSolutions). It is off at first,
+  because it can freeze a stream.
 - Copy-protected streams, such as Netflix, don't play.
 - Perch is separate from Google Chrome, so you sign in to sites again.
 

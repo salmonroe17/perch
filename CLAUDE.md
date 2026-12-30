@@ -24,7 +24,7 @@ Electron; shares nothing with Google Chrome.
 
 `./build.sh run` from source, `./build.sh test /some/folder` for tests and
 screenshots (`--web` adds Wikipedia), `./build.sh` to build and install. Tests use
-a throwaway profile and show windows (`dev/screens.mjs` alone checks the screens and the switch, and with a folder and `--sites` only the switch); leave the mouse alone and open nothing
+a throwaway profile and show windows (`dev/screens.mjs` alone checks the screens and the switch, and with a folder and `--sites` only the switch; `dev/stay-test.mjs` alone checks the page lock, `dev/overlay-test.mjs` the overlay button); leave the mouse alone and open nothing
 else, as losing focus closes dropdowns. They need
 `playwright-core` in the npx cache, or `PLAYWRIGHT_CORE`.
 
@@ -83,6 +83,12 @@ that YouTube still plays, live and not.
   a first download always is, which only a paid Apple certificate would change.
   `dev/update-test.mjs` checks this on a built app. If it fails, or as set in Settings,
   the zip goes to Downloads.
+- `overlay.js` clears what covers a page, only when pressed. It must never hide the video or its controls.
+- `twitch.js` (off by default) runs an untouched copy of VAFT on twitch.tv. It is abandoned and froze
+  some streams when tested in December 2026.
+- `chrome` is locked by the extension library; `extension-preload.js` puts an open one on top, or SponsorBlock fails.
+- The page lock (`stay.js`, off by default) judges a press by what lies under the pointer.
+  Changes a site makes without a real page load, like YouTube's next video, aren't held.
 - Full-screen video covers the display (`filmed` in `main.js`), above the menu bar.
 - A page can close itself, which destroys its view; `outlive` suspends it instead.
 - Raise Electron's version in `package.json` now and then for security fixes,

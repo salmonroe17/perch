@@ -21,7 +21,7 @@ if (!(Test-Path $lock) -or (Get-FileHash $lock).Hash -ne (Get-FileHash package-l
 # This compiler is part of Windows.
 & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /optimize /target:exe /out:app\mute-others.exe dev\MuteOthers.cs; Check 'The mute helper'
 if ($What -eq 'run') { npx electron .; exit }
-if ($What -eq 'test') { node dev/screens.mjs $Folder; if ($LASTEXITCODE) { exit $LASTEXITCODE }; node dev/test.mjs $Folder; exit $LASTEXITCODE }
+if ($What -eq 'test') { node dev/screens.mjs $Folder; if ($LASTEXITCODE) { exit $LASTEXITCODE }; node dev/stay-test.mjs $Folder; if ($LASTEXITCODE) { exit $LASTEXITCODE }; node dev/overlay-test.mjs $Folder; if ($LASTEXITCODE) { exit $LASTEXITCODE }; node dev/test.mjs $Folder; exit $LASTEXITCODE }
 
 if (Test-Path out) { Remove-Item out -Recurse -Force }
 npx electron-packager . Perch --platform=win32 --arch=$(if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }) --out=out --overwrite `

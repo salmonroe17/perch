@@ -14,6 +14,9 @@ const extensions = require('./extensions');
 const history = require('./history');
 const popups = require('./popups');
 const signin = require('./signin');
+const stay = require('./stay');
+const overlay = require('./overlay');
+const twitch = require('./twitch');
 const scores = require('./scores');
 const sides = require('./sides');
 const { THEMES, themeOf } = require('./themes');
@@ -32,7 +35,7 @@ const SIDEBAR = 220, SIDEBAR_LOW = 84; // its width, or its height along the bot
 const SLIDE = 220; // milliseconds; strip.html uses the same
 const MAX_BOOKMARKS = 40;
 const MAX_PINNED = 3; // bookmarks on the toolbar itself; the rest are in its dropdown
-const ACTIONS = ['screens', 'reload', 'home', 'pin', 'sidebar', 'mute', 'ads', 'popups', 'chat', 'history', 'incognito']; // buttons that can move into a dropdown
+const ACTIONS = ['screens', 'reload', 'home', 'pin', 'sidebar', 'mute', 'ads', 'popups', 'stay', 'overlay', 'chat', 'history', 'incognito']; // buttons that can move into a dropdown
 const HIDEABLE = ['messenger', 'youtube', 'back', 'forward', 'url', ...ACTIONS, 'bookmarks', 'add', 'update', 'settings', 'ping', 'memory'];
 const ADDED = /^(ext:[a-p]{32}|site-[a-z0-9]{1,16})$/; // extensions and added sites are placed like the other buttons
 const placedIn = (list, known) => (Array.isArray(list) ? [...known.filter((id) => list.includes(id)), ...new Set(list.filter((id) => ADDED.test(id)))] : []);
@@ -631,7 +634,7 @@ function openWindow(url, ses = null) {
   shell.draw = () => {
     if (win.isDestroyed()) return;
     win.webContents.send('draw', {
-      open: state.toolbar !== false, strip: stripHeight(), bar: toolbarHeight(), ads: state.blockAds !== false, muted, chatOff: chatOff(shell), onTop: onTop(), filled: isFilled(win), ...toolbarChoices(), theme: themeOf(state.theme)?.css || null, popupsBlocked: popupsBlocked(), tab: front(shell).webContents.id, side: shell.side, screens: shell.panes.length, at: shell.at, big: shell.big, heard: shell.panes.indexOf(heard(shell)), held: heard(shell) === shell.held, names: shell.panes.length > 1 ? shell.panes.map(titleOf) : [], siteKeys: MAC ? '\u2325\u2318' : 'Alt+', sites: sites(), unread: unread.any(), sidebarOn: !!state.sidebar, sidebar: !!state.sidebar && !shell.full, sidebarSide: sidebarSide(), scoresShut: scoresShut(), scores: scores.list(leagues()), update: { ...update.now, byHand: !!state.updateByHand || !install.possible, seen: update.now.version === state.updateSeen }, extensions: seenByExtensions(shell) ? extensions.ids() : [], incognito: !!shell.private, dark: shell.dark,
+      open: state.toolbar !== false, strip: stripHeight(), bar: toolbarHeight(), ads: state.blockAds !== false, muted, chatOff: chatOff(shell), onTop: onTop(), filled: isFilled(win), ...toolbarChoices(), theme: themeOf(state.theme)?.css || null, popupsBlocked: popupsBlocked(), staying: staying(), tab: front(shell).webContents.id, side: shell.side, screens: shell.panes.length, at: shell.at, big: shell.big, heard: shell.panes.indexOf(heard(shell)), held: heard(shell) === shell.held, names: shell.panes.length > 1 ? shell.panes.map(titleOf) : [], siteKeys: MAC ? '\u2325\u2318' : 'Alt+', sites: sites(), unread: unread.any(), sidebarOn: !!state.sidebar, sidebar: !!state.sidebar && !shell.full, sidebarSide: sidebarSide(), scoresShut: scoresShut(), scores: scores.list(leagues()), update: { ...update.now, byHand: !!state.updateByHand || !install.possible, seen: update.now.version === state.updateSeen }, extensions: seenByExtensions(shell) ? extensions.ids() : [], incognito: !!shell.private, dark: shell.dark,
       address: addressOf(front(shell).webContents), mutedSites: sites().map((s) => s.id).filter(isMuted), asleepSites: sites().map((s) => s.id).filter((id) => asleep.has(viewOf(shell.pane, id)?.webContents)),
       canBack: front(shell).webContents.navigationHistory.canGoBack(), canForward: front(shell).webContents.navigationHistory.canGoForward(),
       marks: drawnMarks(), canAdd: bookmarks().length < MAX_BOOKMARKS,
@@ -804,7 +807,7 @@ const drawnMarks = () => bookmarks().map((b) => ({ url: b.url, title: b.title, i
 const unpinned = () => placedIn(state.unpinned, ACTIONS);
 const hidden = () => placedIn(state.hidden, HIDEABLE);
 const isHidden = (id) => hidden().includes(id);
-const toolbarChoices = () => ({ canMute: mute.possible, unpinned: unpinned(), hidden: hidden(), groupActions: !!state.groupActions, groupMarks: state.groupMarks !== false, windowButtons: state.windowButtons !== false, twoRows: !!state.twoRows, videoInWindow: !!state.videoInWindow, updateByHand: !!state.updateByHand });
+const toolbarChoices = () => ({ canMute: mute.possible, unpinned: unpinned(), hidden: hidden(), groupActions: !!state.groupActions, groupMarks: state.groupMarks !== false, windowButtons: state.windowButtons !== false, twoRows: !!state.twoRows, videoInWindow: !!state.videoInWindow, blockTwitchAds: !!state.blockTwitchAds, updateByHand: !!state.updateByHand });
 const redraw = () => { for (const s of shells) { s.layout(true); s.draw(); } drawSettings(); };
 function change(values) {
   Object.assign(state, values);
@@ -833,6 +836,9 @@ strip('mute', (shell) => mute.set(!mute.isOn(), (on) => { muted = on; redraw(); 
 })));
 const popupsBlocked = () => state.blockPopups !== false;
 strip('popups', () => change({ blockPopups: !popupsBlocked() }));
+const staying = () => state.holdPages === true;
+strip('stay', () => change({ holdPages: !staying() }));
+strip('overlay', (shell) => overlay.clear(front(shell).webContents));
 // Sites whose chat is hidden, by host name.
 const hostOf = (wc) => { try { return new URL(addressOf(wc)).hostname; } catch { return ''; } };
 // Incognito covers the web page only; Messenger and YouTube stay signed in.
@@ -1093,11 +1099,14 @@ ipcMain.handle('apply-settings', (e, v) => {
   if (!fromSettings(e)) return null;
   const url = toSite(String(v.home));
   if (!url) return null;
+  const twitchChanged = !!v.blockTwitchAds !== !!state.blockTwitchAds;
   change({ home: url, start: v.start === 'home' ? 'home' : 'last', theme: themeOf(v.theme)?.id || 'site', icon: appicon.idOf(v.icon),
-    unpinned: placedIn(v.unpinned, ACTIONS), hidden: placedIn(v.hidden, HIDEABLE), groupActions: !!v.groupActions, groupMarks: v.groupMarks !== false, windowButtons: v.windowButtons !== false, twoRows: !!v.twoRows, videoInWindow: !!v.videoInWindow, updateByHand: !!v.updateByHand,
+    unpinned: placedIn(v.unpinned, ACTIONS), hidden: placedIn(v.hidden, HIDEABLE), groupActions: !!v.groupActions, groupMarks: v.groupMarks !== false, windowButtons: v.windowButtons !== false, twoRows: !!v.twoRows, videoInWindow: !!v.videoInWindow, blockTwitchAds: !!v.blockTwitchAds, updateByHand: !!v.updateByHand,
     sites: sides.list(v.sites), leagues: scores.known(Array.isArray(v.leagues) ? v.leagues : []), sidebarSide: String(v.sidebarSide),
     bookmarks: bookmarks().map((b) => Object.assign(b, { pinned: !!v.pinnedMarks?.includes(b.url) })) });
   appicon.use(state.icon, BrowserWindow.getAllWindows());
+  twitch.setEnabled(!!state.blockTwitchAds);
+  if (twitchChanged) for (const s of shells) for (const wc of pagesOf(s)) if (twitch.isTwitch(hostOf(wc)) && !asleep.has(wc)) wc.reload();
   tidySites();
   if (state.sidebar && isHidden('sidebar')) setSidebar(false);
   makeRoom();
@@ -1206,9 +1215,17 @@ function wirePage(wc, win) {
   wc.on('did-start-navigation', (d) => { if (d.isMainFrame) roused(wc); });
   // A press inside a screen selects it. Not its focus, which a page can take by itself.
   wc.on('before-mouse-event', (_e, m) => { const pane = m.type === 'mouseDown' && paneOf(wc); if (pane) select(pane.shell, pane); });
+  // Whether the page lock keeps the page here. If that isn't known yet it does, and `go` follows once it may.
+  const isHeld = (url, go) => {
+    const may = !staying() || !shellOf(win) || !isPage(shellOf(win), wc) || stay.mayGo(wc, url);
+    if (may !== true && may) may.then((yes) => { if (yes && !wc.isDestroyed()) go(); });
+    return may !== true;
+  };
+  const load = (url) => wc.loadURL(url).catch(() => {});
   wc.setWindowOpenHandler(({ url, disposition }) => {
     if (popupsBlocked() && !popups.isSignIn(url)) {
-      popups.follow(wc, url);
+      const follow = () => popups.follow(wc, url);
+      if (!isHeld(url, follow)) follow();
       return { action: 'deny' };
     }
     // Real pop-ups (sign-in windows) must stay linked to the page that opened them.
@@ -1217,11 +1234,13 @@ function wirePage(wc, win) {
     }
     if (/^https?:/.test(url)) {
       if (disposition === 'background-tab') openWindow(url, shellOf(win)?.private);
-      else wc.loadURL(url).catch(() => {});
+      else if (!isHeld(url, () => load(url))) load(url);
     }
     return { action: 'deny' };
   });
   wc.on('will-navigate', (d) => { if ((!shellOf(win) || isPage(shellOf(win), wc)) && popupsBlocked() && popups.isHijack(wc, d)) d.preventDefault(); });
+  wc.on('will-navigate', (d) => { if (d.isMainFrame && !d.defaultPrevented && isHeld(d.url, () => load(d.url))) d.preventDefault(); });
+  stay.watch(wc);
   wc.on('did-create-window', (child) => { float(child); wirePage(child.webContents, child); });
   wc.on('did-fail-load', (_e, code, why, url, isMain) => {
     if (isMain && code !== -3) wc.loadFile(file('error.html'), { query: { url, why } }).catch(() => {});
@@ -1324,6 +1343,7 @@ app.whenReady().then(async () => {
     if (url && Date.now() - popupUsed < 1500) shell.page.webContents.loadURL(url).catch(() => {});
     return shell;
   };
+  twitch.setEnabled(!!state.blockTwitchAds);
   await Promise.all([adblock.start(state.blockAds !== false), extensions.start({
     // Perch has no tabs, so an extension's new tab is a new window. While those
     // are blocked it uses this window if asked for from the extension's own

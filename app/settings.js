@@ -3,7 +3,7 @@ const HINT = `New windows open here. ${navigator.platform.startsWith('Win') ? 'C
 // What the toolbar can hold, in its order. The ones marked true can also go in its dropdown.
 const ITEMS = [['screens', 'Screens', 'grid-four', true], ['back', 'Back', 'arrow-left'], ['forward', 'Forward', 'arrow-right'], ['reload', 'Refresh', 'arrow-clockwise', true],
   ['home', 'Home', 'house', true], ['url', 'Browser\u2019s address', 'globe'], ['pin', 'Float on top', 'push-pin-fill', true], ['sidebar', 'Sidebar', 'sidebar-simple', true], ['mute', 'Mute other apps', 'headphones', true],
-  ['ads', 'Ad blocker', 'shield-check', true], ['popups', 'Pop-up blocker', 'prohibit', true], ['chat', 'Hide chat', 'chat-circle', true],
+  ['ads', 'Ad blocker', 'shield-check', true], ['popups', 'Pop-up blocker', 'prohibit', true], ['stay', 'Page lock', 'lock-simple-open', true], ['overlay', 'Clear overlays', 'broom', true], ['chat', 'Hide chat', 'chat-circle', true],
   ['history', 'History', 'clock-counter-clockwise', true], ['incognito', 'Incognito', 'detective', true],
   ['bookmarks', 'Bookmarks', 'bookmarks-simple'], ['add', 'Add bookmark', 'plus'], ['update', 'New version', 'download-simple'], ['settings', 'Settings', 'gear-six'], ['ping', 'Internet speed (ping)', 'wifi-high'], ['memory', 'Memory used', 'memory']];
 const PLACES = [['bar', 'Toolbar'], ['menu', 'Dropdown'], ['off', 'Hidden']];
@@ -65,7 +65,7 @@ perch.onDraw((d) => {
   maxPinned = d.maxPinned;
   known = d;
   wide = d.width;
-  saved = { home: d.home, start: d.start, theme: d.theme, icon: d.icon, unpinned: d.unpinned, hidden: d.hidden, groupActions: d.groupActions, groupMarks: d.groupMarks, windowButtons: d.windowButtons, twoRows: d.twoRows, videoInWindow: d.videoInWindow, updateByHand: d.updateByHand, sites: d.sites, leagues: d.leagues, sidebarSide: d.sidebarSide,
+  saved = { home: d.home, start: d.start, theme: d.theme, icon: d.icon, unpinned: d.unpinned, hidden: d.hidden, groupActions: d.groupActions, groupMarks: d.groupMarks, windowButtons: d.windowButtons, twoRows: d.twoRows, videoInWindow: d.videoInWindow, blockTwitchAds: d.blockTwitchAds, updateByHand: d.updateByHand, sites: d.sites, leagues: d.leagues, sidebarSide: d.sidebarSide,
     pinnedMarks: d.marks.filter((m) => m.pinned).map((m) => m.url) };
   drawItems(d.extensions);
   saved.hidden = [...items.map(([id]) => id), ...d.sites.map((s) => s.id)].filter((id) => d.hidden.includes(id));
@@ -209,7 +209,7 @@ function drawIcons(list) {
 const picked = (name) => document.querySelector(`[name="${name}"]:checked`)?.value;
 const boxes = (list, on) => [...document.querySelectorAll(`#${list} input`)].filter((b) => b.checked === on).map((b) => b.value);
 const current = () => ({ home: $('home').value, start: picked('start'), theme: picked('theme'), icon: picked('icon'), unpinned: placed('menu'), hidden: [...placed('off'), ...picks.filter((s) => off.has(s.id)).map((s) => s.id)],
-  groupActions: $('group-actions').checked, groupMarks: $('group-marks').checked, windowButtons: $('window-buttons').checked, twoRows: $('two-rows').checked, videoInWindow: $('video-in-window').checked, updateByHand: picked('updates') === 'hand', pinnedMarks: boxes('marks', true),
+  groupActions: $('group-actions').checked, groupMarks: $('group-marks').checked, windowButtons: $('window-buttons').checked, twoRows: $('two-rows').checked, videoInWindow: $('video-in-window').checked, blockTwitchAds: $('twitch-ads').checked, updateByHand: picked('updates') === 'hand', pinnedMarks: boxes('marks', true),
   sites: picks, leagues: boxes('sports', true), sidebarSide: picked('sidebar-side') });
 const changed = () => Object.entries(current()).some(([k, v]) => JSON.stringify(v) !== JSON.stringify(saved[k]));
 function fill() {
@@ -224,6 +224,7 @@ function fill() {
   $('window-buttons').checked = saved.windowButtons;
   $('two-rows').checked = saved.twoRows;
   $('video-in-window').checked = saved.videoInWindow;
+  $('twitch-ads').checked = saved.blockTwitchAds;
   document.querySelector(`[name=updates][value=${saved.updateByHand ? 'hand' : 'auto'}]`).checked = true;
   document.querySelector(`[name=sidebar-side][value=${saved.sidebarSide}]`).checked = true;
   for (const b of document.querySelectorAll('#sports input')) b.checked = saved.leagues.includes(b.value);
