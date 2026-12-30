@@ -519,7 +519,7 @@ try {
   await bar("document.getElementById('youtube').click()");
   await until(() => inTube("document.getElementById('live-chat')?.offsetWidth > 0"), 'YouTube');
   await wait(300);
-  assert.equal((await shown()).replace('more-marks,', ''), 'screens,back,forward,reload,pin,mute,ads,overlay,chat,sidebar,settings');
+  assert.equal((await shown()).replace('more-marks,', ''), 'screens,back,forward,reload,pin,mute,ads,chat,sidebar,settings');
   await js('window.stale = true');
   await inTube('window.stale = true');
   await bar("document.getElementById('reload').click()");
