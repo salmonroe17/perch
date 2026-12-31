@@ -448,9 +448,8 @@ try {
   await shot('change-address.png');
   await enter('not a site');
   await until(async () => /^That isn.t a web address/.test(await hint()), 'a bad address is refused');
-  await enter(base.replace('127.0.0.1', 'other.example').slice(7) + '/new').catch(() => {});
-  await until(async () => (await paths()) === '/new' || /^That/.test(await hint()), 'answered');
-  if ((await paths()) !== '/new') { await enter(base.replace('127.0.0.1', 'other.example') + '/new'); await until(async () => (await paths()) === '/new', 'the new address opens'); }
+  await enter(base.replace('127.0.0.1', 'other.example') + '/new').catch(() => {}); // the box closes on it
+  await until(async () => (await paths()) === '/new', 'the new address opens');
   assert.equal(await bar(`document.getElementById('${mine}').dataset.tip + document.getElementById('${mine}').querySelector('use').getAttribute('href')`), 'Other#star');
   await siteMenu(mine, 'Hide');
   await until(async () => (await paths()) === '/elsewhere', 'hidden, the browser takes over');
