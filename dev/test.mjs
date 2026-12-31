@@ -803,7 +803,8 @@ try {
   const iconAt = () => prefs("[...document.querySelectorAll('#sample b')].find((b) => b.innerHTML.includes('#sidebar-simple')).previousElementSibling.innerHTML.includes('#detective') && document.querySelector('#sample b').getBoundingClientRect().width > 12");
   assert.equal(await iconAt(), true, 'the preview is in order and readable in a wide window');
   const places = await prefs("[...document.querySelectorAll('[role=tab]')].map((t) => { t.click(); return [t.id, [...document.querySelectorAll('[role=tabpanel]')].filter((p) => p.offsetHeight).length, document.querySelector('main').scrollWidth <= document.querySelector('main').clientWidth].join(); })");
-  assert.deepEqual(places, ['general', 'theme', 'toolbar', 'sites', 'sidebar', 'bookmarks', 'extensions'].map((t) => `tab-${t},1,true`));
+  assert.deepEqual(places, ['general', 'theme', 'toolbar', 'sites', 'sidebar', 'bookmarks', 'extensions', 'versions'].map((t) => `tab-${t},1,true`));
+  assert.equal(await prefs("document.querySelector('#versions b').textContent"), JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version, 'the newest version has its note in Settings');
   for (const t of ['toolbar', 'sites', 'sidebar', 'bookmarks', 'theme', 'general']) {
     await prefs(`document.getElementById('tab-${t}').click()`);
     await wait(200);

@@ -86,6 +86,7 @@
   #picker { height: auto; padding: 8px 0; display: grid; grid-template-columns: repeat(auto-fill, 34px); gap: 4px; justify-content: start; }
   #picker button { width: 34px; height: 34px; }
   #picker [aria-pressed=true] { background: #6a2be0; color: #fff; }
+  #versions b { flex: none; width: 40px; font-variant-numeric: tabular-nums; }
   #none { margin: 0; color: var(--soft); }
 </style>
 <script src="icons.js"></script>
@@ -98,6 +99,7 @@
   <button role="tab" id="tab-sidebar" aria-controls="sidebar-panel">Sidebar</button>
   <button role="tab" id="tab-bookmarks" aria-controls="bookmarks">Bookmarks</button>
   <button role="tab" id="tab-extensions" aria-controls="extension-list">Extensions</button>
+  <button role="tab" id="tab-versions" aria-controls="versions">Versions</button>
 </nav>
 <main>
 <div role="tabpanel" id="general" aria-labelledby="tab-general">
@@ -172,6 +174,21 @@
 <div role="tabpanel" id="extension-list" aria-labelledby="tab-extensions" hidden>
   <ul id="extensions"></ul>
   <button id="store">Get extensions from the Chrome Web Store</button>
+</div>
+<div role="tabpanel" id="versions" aria-labelledby="tab-versions" hidden>
+  <ul>
+    <li><b>1.5.0</b><span>Page lock, overlay clearer, SponsorBlock</span></li>
+    <li><b>1.4.0</b><span>One-click updates, full-screen video, ping</span></li>
+    <li><b>1.3.0</b><span>Suspend or mute sites, memory used</span></li>
+    <li><b>1.2.2</b><span>Older Intel Macs</span></li>
+    <li><b>1.2.1</b><span>Close screens and pick their sound</span></li>
+    <li><b>1.2.0</b><span>Up to four screens</span></li>
+    <li><b>1.1.2</b><span>Google sign-in, Twitch</span></li>
+    <li><b>1.1.1</b><span>Right-click to clear red dots</span></li>
+    <li><b>1.1.0</b><span>Add sites, more sports, two-row toolbar</span></li>
+    <li><b>1.0.1</b><span>Update button</span></li>
+    <li><b>1.0.0</b><span>First version</span></li>
+  </ul>
 </div>
 </main>
 <footer><span id="done" role="status"></span><button id="apply" disabled>Apply</button></footer>

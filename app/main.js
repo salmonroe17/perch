@@ -1041,7 +1041,7 @@ function drawSettings() {
 function openSettings() {
   if (settings) return settings.show();
   settings = new BrowserWindow({
-    width: 560, height: 720, minWidth: 360, minHeight: 320, minimizable: false, maximizable: false, fullscreenable: false, show: false,
+    width: 600, height: 720, minWidth: 360, minHeight: 320, minimizable: false, maximizable: false, fullscreenable: false, show: false,
     ...KIND, ...appicon.options(), title: 'Perch Settings', webPreferences: { preload: file('settings-preload.js') },
   });
   float(settings);

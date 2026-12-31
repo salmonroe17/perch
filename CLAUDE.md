@@ -39,9 +39,10 @@ Windows: `build.ps1` does what `build.sh` does. There is no Windows PC here, so
 `.github/workflows/windows.yml` builds and tests it on GitHub at each push; look
 at the run's screenshots too.
 
-Downloads: raise `version` in `package.json`, then push the matching tag
-(`v1.0.1`) from `main`. `release.yml` builds all three and publishes them; the
-README's buttons always point at the newest.
+Downloads: raise `version` in `package.json`, add its few-word note at the top of
+Versions in `app/settings.html`, then push the matching tag (`v1.0.1`) from `main`.
+`release.yml` builds all three and publishes them; the README's buttons always point at
+the newest.
 
 After each change: run the tests and look at the screenshots, quit Perch, then
 `./build.sh`. If window level or type changed, check over a full-screen app
