@@ -981,14 +981,20 @@ async function fillIcon(mark, named) {
   mark.icon = icon;
   change({});
 }
-strip('add', async (shell) => {
+// Gives back why it couldn't be added, if so.
+function addBookmark(url, title, icon) {
+  if (!/^https?:/.test(url)) return 'address';
+  if (bookmarks().some((b) => b.url === url)) return 'have';
+  if (bookmarks().length >= MAX_BOOKMARKS) return 'full';
+  const mark = { url, title, icon: null, pinned: pinnedMarks().length < MAX_PINNED };
+  change({ bookmarks: [...bookmarks(), mark] });
+  fillIcon(mark, icon);
+  return null;
+}
+strip('add', (shell) => {
   const wc = shell.page.webContents;
   const was = asleep.get(wc), url = was?.url || wc.getURL();
-  if (!/^https?:/.test(url) || bookmarks().length >= MAX_BOOKMARKS || bookmarks().some((b) => b.url === url)) return;
-  const mark = { url, title: was?.title || wc.getTitle() || new URL(url).hostname, icon: null, pinned: pinnedMarks().length < MAX_PINNED };
-  const { icon } = shell.pane;
-  change({ bookmarks: [...bookmarks(), mark] });
-  await fillIcon(mark, icon);
+  addBookmark(url, was?.title || wc.getTitle() || hostOf(wc), shell.pane.icon);
 });
 strip('visit', (shell, i) => {
   const mark = bookmarks()[i];
@@ -1123,6 +1129,12 @@ ipcMain.on('extension-options', (e, id) => {
   if (page) openWindow(page);
 });
 ipcMain.on('remove-extension', (e, id) => { if (fromSettings(e)) extensions.remove(id).catch(console.error); });
+ipcMain.handle('add-mark', (e, text) => {
+  const url = fromSettings(e) && toSite(String(text));
+  if (!url) return 'address';
+  const { href } = new URL(url); // as the browser writes it, so the same page isn't added twice
+  return addBookmark(href, href.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''));
+});
 ipcMain.on('remove-mark', (e, i) => { if (fromSettings(e) && bookmarks()[i]) removeBookmark(bookmarks()[i]); });
 
 // ---------- shortcuts ----------

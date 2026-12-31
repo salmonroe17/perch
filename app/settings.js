@@ -61,7 +61,8 @@ const note = (text, bad) => { $('note').textContent = text; $('note').classList.
 note(HINT);
 perch.onDraw((d) => {
   const untouched = !drawn || !changed();
-  const wanted = untouched ? null : current().pinnedMarks;
+  const fresh = d.marks.filter((m) => m.pinned && !known?.marks.some((k) => k.url === m.url)).map((m) => m.url); // just added
+  const wanted = untouched ? null : [...current().pinnedMarks, ...fresh].slice(0, d.maxPinned);
   maxPinned = d.maxPinned;
   known = d;
   wide = d.width;
@@ -175,6 +176,13 @@ $('add-site').onsubmit = async (e) => {
   choosing = id; // its icon is the next thing to pick
   drawSites();
   edited();
+};
+$('add-mark').onsubmit = async (e) => {
+  e.preventDefault();
+  if (!$('mark-url').value.trim()) return;
+  const why = await perch.addMark($('mark-url').value);
+  $('mark-note').textContent = { address: 'That isn\u2019t a web address. Try something like nba.com', have: 'That\u2019s already a bookmark.', full: 'There\u2019s no room for more. Remove one first.' }[why] || '';
+  if (!why) $('mark-url').value = '';
 };
 function drawSports(leagues) {
   $('sports').replaceChildren(...leagues.map((l) => {

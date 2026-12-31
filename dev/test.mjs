@@ -826,6 +826,13 @@ try {
   capture(settingsAt, path.join(shots, 'settings.png'));
   await prefs("document.querySelectorAll('#marks button')[1].click()");
   await until(async () => (await marks()).join() === '/one', 'bookmark removed in settings');
+  const addMark = (text) => prefs(`(async () => { document.getElementById('mark-url').value = ${JSON.stringify(text)}; document.querySelector('#add-mark button').click(); await new Promise((r) => setTimeout(r, 300)); return document.getElementById('mark-note').textContent; })()`);
+  assert.match(await addMark('not a site'), /isn.t a web address/);
+  assert.match(await addMark(base + '/one'), /already/);
+  assert.equal(await addMark(base + '/two'), '');
+  await until(async () => (await marks()).join() === '/one,/two', 'bookmark added in settings');
+  await prefs("document.querySelectorAll('#marks button')[1].click()");
+  await until(async () => (await marks()).join() === '/one', 'and removed again');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.getTitle() === 'Perch Settings').close());
   await press('page', 'h', ['meta', 'shift']);
   await until(async () => (await url()).endsWith('/home'), 'home shortcut');
@@ -846,7 +853,7 @@ try {
   await bar("document.documentElement.dispatchEvent(new PointerEvent('pointerleave'))");
   await until(async () => !(await tipShown()), 'tooltip gone');
   ok('hovering a button shows a tooltip box over the page');
-  ok('settings: Apply, themes, home page, bad addresses, bookmark removal, home button and shortcut');
+  ok('settings: Apply, themes, home page, bad addresses, adding and removing bookmarks, home button and shortcut');
 
   const extensionId = await app.evaluate(async ({ session }, p) => (await session.defaultSession.extensions.loadExtension(p)).id, path.join(root, 'dev/test-extension'));
   await goTo('/ext');

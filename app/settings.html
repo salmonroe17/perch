@@ -77,8 +77,10 @@
   ul.off { opacity: .5; }
   #sports { columns: 2; }
   #sports label { break-inside: avoid; }
-  #add-site { display: flex; gap: 8px; margin: 12px 0 6px; }
-  #add-site input { flex: 1; }
+  #add-site, #add-mark { display: flex; gap: 8px; margin: 12px 0 6px; }
+  #add-site input, #add-mark input { flex: 1; }
+  #add-mark { margin-top: 0; }
+  #mark-note:empty { display: none; }
   #sites input[type=text] { flex: 1; min-width: 0; height: 28px; padding: 0 8px; }
   #sites .has-address { flex: none; font-size: 12px; color: var(--soft); }
   #sites .change { border: 1px solid var(--line); }
@@ -166,9 +168,14 @@
   </section>
 </div>
 <div role="tabpanel" id="bookmarks" aria-labelledby="tab-bookmarks" hidden>
+  <form id="add-mark">
+    <input type="text" id="mark-url" placeholder="Add a bookmark, like nba.com" aria-label="Address of a bookmark to add" spellcheck="false" autocomplete="off">
+    <button class="plain">Add</button>
+  </form>
+  <p id="mark-note" class="hint" role="status"></p>
   <label><input type="checkbox" id="group-marks"> Put all bookmarks under one icon</label>
   <p class="hint" id="marks-hint"></p>
-  <p id="none">No bookmarks yet. Add one with + in the toolbar.</p>
+  <p id="none">No bookmarks yet. Add one here, or with + in the toolbar.</p>
   <ul id="marks"></ul>
 </div>
 <div role="tabpanel" id="extension-list" aria-labelledby="tab-extensions" hidden>

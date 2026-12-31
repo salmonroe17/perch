@@ -8,5 +8,6 @@ contextBridge.exposeInMainWorld('perch', {
   openStore: () => ipcRenderer.send('open-store'),
   openOptions: (id) => ipcRenderer.send('extension-options', id),
   removeExtension: (id) => ipcRenderer.send('remove-extension', id),
+  addMark: (text) => ipcRenderer.invoke('add-mark', text),
   remove: (index) => ipcRenderer.send('remove-mark', index),
 });
