@@ -830,7 +830,7 @@ try {
   assert.match(await addMark('not a site'), /isn.t a web address/);
   assert.match(await addMark(base + '/one'), /already/);
   assert.equal(await addMark(base + '/two'), '');
-  await until(async () => (await marks()).join() === '/one,/two', 'bookmark added in settings');
+  await until(async () => (await marks()).join() === `/one,${new URL(base).host}/two`, 'bookmark added in settings'); // named by its address
   await prefs("document.querySelectorAll('#marks button')[1].click()");
   await until(async () => (await marks()).join() === '/one', 'and removed again');
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.getTitle() === 'Perch Settings').close());
